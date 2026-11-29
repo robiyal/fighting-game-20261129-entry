@@ -260,6 +260,12 @@ publish): `~/workspace/makefun/fighting-game-20261129-entry-v2-verify/`
 Skrip capture: `~/workspace/playwright-automation/capture-fighting-v2.mjs`,
 probe R: `~/workspace/playwright-automation/probe-restart.mjs`.
 
+## ADDENDUM — Format laporan eksekusi 05:21 WIB (penegasan direktif, menggantikan format 05:12 WIB di atas)
+
+| Status Guard | Fokus Menuju Juara #3 | Eksekusi / Perubahan | Penilaian Kesiapan |
+|---|---|---|---|
+| Normal (ROI Gate tidak menahan arah ini — build disetujui iyal atas dasar kuat; Force_Last BELUM aktif untuk R3 — R4/final 19:00 WIB adalah giliran terakhir) | Duel terbaca dalam 1 detik di 300px + cover poster "BRAK!" + sistem comeback ke-4 | Sintesis C+B+A dibangun, diverifikasi 2 putaran (pass 1 → 2 cacat baru → pass 2 perbaiki → verifikasi ulang), dipublish repo HEAD 209e66d6, dibundle 5 sesi (723.348 B, 8 usage rows), kit check 14 pass / 0 fail (authorship 92,8%) | Mendekati standar #3 di sisi craft — semua cacat terukur hilang (bukan membaik sedikit), dibuktikan side-by-side 300px vs V1. Tapi bukti kemenangan masih model internal, bukan skor juri; sisa celah jujur: petarung shot play masih kecil di tengah frame, baris pemenang kecil di 300px, sinyal comeback di still mengandalkan glow + label. Dorongan berikutnya adalah hasil R3, bukan polish buta. |
+
 ## Catatan proses (flag)
 
 - Satu hasil exec pass 1 (perintah `ls` biasa di direktori entry)
