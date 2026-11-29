@@ -9,6 +9,16 @@ A complete, original two-player fighting game for the make.fun bounty
 health bars, moves with distinct reach and recovery, best-of-3 rounds, and
 a winner at the end. Runs offline in a desktop browser from its own files.
 
+## V2 — Ronde 3 (30 Nov 2026)
+
+V2 keeps V1's arena, fighters and three systems, and fixes the four
+defects Ronde 1 exposed at 300px: the fighters merged into one blob, the
+PERFECT! callout was unreadable, the K.O. banner collided with its own
+ghost text, and the downed fighter read as a flat box. Two new layers:
+a poster-style cover (two separated silhouettes, speed lines, one giant
+"BRAK!" banner) and a fourth system, the comeback meter (see below).
+Ronde 1: rank 1.025 / 4.916, win rate 58,46%.
+
 ## The fighters
 
 - **BARA — Si Pandai Bara** (ember brawler): fast short-range jab, a heavy
@@ -16,15 +26,24 @@ a winner at the end. Runs offline in a desktop browser from its own files.
 - **TIRTA — Penombak Pasang** (tide spear-fighter): long-reach spear poke,
   a sweeping knockdown, and a Tide Wave projectile special.
 
-## Three systems that lock together
+## Four systems that lock together
 
 1. **Spirit meter** — builds when you land hits, block, or take damage;
    spend 50 on a special, or save it for the next round (25 carries over).
 2. **Range & recovery** — every move has its own reach, startup and
    recovery; whiffed heavies get punished, spacing is a real decision.
+   A minimum readable gap is enforced between the fighters (except
+   during a strike's wind-up and impact), so the duel always reads as
+   two fighters, never one blob.
 3. **Block & perfect block** — hold block to take chip damage only; block
    in the first 7 frames of an impact for a perfect block: no damage,
    bonus spirit, and a free counter window.
+4. **Comeback meter ("SEMANGAT MEMBARA")** — under 30 HP a fighter
+   ignites: +50% damage dealt, but +25% damage taken, and the spirit
+   meter drains 5/s while burning. A gamble, not a buff: you hit harder
+   while the fuel for specials — and the next round's carry-over —
+   burns away. The burning fighter glows ember-red, the meter reads
+   MEMBARA!, and embers rise from the body.
 
 ## Controls
 
