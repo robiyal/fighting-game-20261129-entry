@@ -10,7 +10,7 @@
 // the current state. Bara: short fast light, launching heavy, 50-meter
 // special (150px, 20 dmg). Tirta: long light (150px), launching heavy,
 // 50-meter projectile special (520 px/s, 16 dmg).
-import { VIEW, MAX_HP, MAX_METER } from './config.js';
+import { VIEW, MAX_HP, MAX_METER, COMEBACK_HP, COMEBACK_DMG_OUT, COMEBACK_DMG_IN, COMEBACK_DRAIN_PER_SEC } from './config.js';
 
 // Physics / frame-count tuning (not per-fighter data).
 const GRAVITY = 2200; // px/s^2 downward while airborne
@@ -49,6 +49,16 @@ export function createFighter(def, x, facing) {
     attackId: 0,
     // True while the block input is held (mirrors input.block).
     blockHeld: false,
+    // True once the comeback ignition callout has fired this round
+    // (world.js updateComeback sets it; reset() clears it).
+    comebackAnnounced: false,
+
+    // True while this fighter burns with comeback spirit: alive and
+    // under COMEBACK_HP. Read by the renderer (flame aura, MEMBARA
+    // meter) and by takeHit (damage modifiers, both directions).
+    isComeback() {
+      return this.hp > 0 && this.hp < COMEBACK_HP && this.state !== 'ko';
+    },
 
     /** Restore the fighter for a new round. roundsWon spans the match. */
     reset(nx, nfacing) {
@@ -65,6 +75,7 @@ export function createFighter(def, x, facing) {
       this.hasHit = false;
       this.walkPhase = 0;
       this.blockHeld = false;
+      this.comebackAnnounced = false;
     },
 
     /**
@@ -108,6 +119,13 @@ export function createFighter(def, x, facing) {
         this.vx = 0;
         this.vy = 0;
         return;
+      }
+
+      // Comeback burn (V2): while alight the spirit meter drains steadily.
+      // That is the price of the comeback — no saving for a special and
+      // no carry-over while burning (see BUILD-REPORT-V2.md).
+      if (this.isComeback()) {
+        this.meter = Math.max(0, this.meter - COMEBACK_DRAIN_PER_SEC * dt);
       }
 
       // Attack: ride out startup + active + recovery, then recover.
@@ -268,7 +286,15 @@ export function createFighter(def, x, facing) {
         }
         return { blocked: true, perfect: false, ko: false, damage: mv.chip };
       }
-      this.hp -= mv.damage;
+      // Comeback modifiers (V2): a burning fighter deals 1.5x damage and
+      // takes 1.25x damage — the comeback is a gamble, not a free buff.
+      // Chip damage on a block is NOT scaled: blocking stays the safe answer.
+      let dmg = mv.damage;
+      if (att.owner && att.owner.isComeback && att.owner.isComeback()) {
+        dmg = Math.ceil(dmg * COMEBACK_DMG_OUT);
+      }
+      if (this.isComeback()) dmg = Math.ceil(dmg * COMEBACK_DMG_IN);
+      this.hp -= dmg;
       this.meter = Math.min(MAX_METER, this.meter + 4);
       const away = att.owner && att.owner.x < this.x ? 1 : -1;
       this.vx = away * mv.knock;
@@ -279,9 +305,9 @@ export function createFighter(def, x, facing) {
         this.hp = 0;
         this.state = 'ko';
         this.t = 0;
-        return { blocked: false, perfect: false, ko: true, damage: mv.damage };
+        return { blocked: false, perfect: false, ko: true, damage: dmg };
       }
-      return { blocked: false, perfect: false, ko: false, damage: mv.damage };
+      return { blocked: false, perfect: false, ko: false, damage: dmg };
     },
   };
 
