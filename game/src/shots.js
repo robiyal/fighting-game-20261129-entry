@@ -3,7 +3,7 @@
 // AI on both sides, from a fixed seed, so the same seed always gives the
 // same frame. No hand-placed poses: what you see is what a short game
 // really looks like.
-import { STEP } from './config.js';
+import { STEP, COMEBACK_HP } from './config.js';
 import { createAI, aiVersus } from './ai.js';
 
 const MAX_FRAMES = 60 * 450;
@@ -38,16 +38,27 @@ export function stageShot(name, world) {
   world.reset();
   world.startMatch();
   if (name === 'cover') {
-    // Dense mid-fight clash: stop a few frames after the first clean hit.
+    // Poster cover (V2): a real fight is played forward to the first
+    // clean hit, then the frame is drawn as two separated silhouettes
+    // with speed lines and one giant impact banner (render.js coverShot).
     runUntil(world, (w, f, hit) => hit && f > 60, 60 * 30);
     settle(world, 4);
+    world.coverShot = true;
     return { phase: 'fight' };
   }
   if (name === 'play') {
-    // A later exchange, visibly different from the cover: both fighters
-    // hurt, meters half full, round 2 if the first round already ended.
+    // A late-round exchange with a fighter BURNING (V2): run until a
+    // fighter drops under COMEBACK_HP and a hit lands, so the shot shows
+    // the flame aura + MEMBARA! meter + low health bar. If the round ends
+    // first, fall back to a plain mid-fight moment (never a roundEnd shot).
     runUntil(world, (w, f) => f > 60 * 18, 60 * 25);
-    runUntil(world, (w, f, hit) => hit && Math.min(w.fighters[0].hp, w.fighters[1].hp) < 75, 60 * 40);
+    runUntil(world, (w, f, hit) => hit && Math.min(w.fighters[0].hp, w.fighters[1].hp) < COMEBACK_HP, 60 * 50);
+    if (world.phase !== 'fight') {
+      world.reset();
+      world.startMatch();
+      runUntil(world, (w, f) => f > 60 * 12, 60 * 20);
+      runUntil(world, (w, f, hit) => hit, 60 * 30);
+    }
     settle(world, 6);
     return { phase: 'fight' };
   }
