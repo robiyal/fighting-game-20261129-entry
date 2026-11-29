@@ -51,13 +51,20 @@ export function createAI(difficulty = 1) {
       }
 
       // Attack when a move can reach; heavy sometimes, to keep the mix honest.
+      // V2: true reach of a move from the current centre distance — the
+      // swing starts ahead of the body, crosses the enforced gap, and the
+      // lunge closes distance during startup. With MIN_GAP the fighters
+      // never stand at 100px, so the old `range + 15` trigger would never
+      // fire and the AI would walk in place forever.
+      const reachOf = (mv) => (mv.range || 0) + 0.2 * me.width + foe.width / 2
+        + ((mv.lunge || 0) * (mv.startup || 0)) / 60 - 10;
       if (this.cooldown === 0 && me.state !== 'attack') {
-        if (dist < light.range + 15 && rng() < 0.75) {
+        if (dist < reachOf(light) && rng() < 0.75) {
           out.light = true;
           this.cooldown = 26;
           return out;
         }
-        if (dist < heavy.range + 10 && rng() < 0.45) {
+        if (dist < reachOf(heavy) && rng() < 0.45) {
           out.heavy = true;
           this.cooldown = 40;
           return out;
@@ -65,7 +72,10 @@ export function createAI(difficulty = 1) {
       }
 
       // Move: close the gap to my light range, or back off after whiffing.
-      const want = light.range * 0.8;
+      // V2: stop just inside light reach (the enforced gap is already in
+      // reachOf), so the fighter plants its feet and strikes instead of
+      // pressing against the invisible wall.
+      const want = reachOf(light) * 0.85;
       if (dist > want + 12) {
         out[toward] = true;
         // Occasional jump-in to close distance fast.
