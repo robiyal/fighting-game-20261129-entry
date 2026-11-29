@@ -10,6 +10,24 @@ export const ROUNDS_TO_WIN = 2;
 export const MAX_HP = 100;
 export const MAX_METER = 100;
 
+// V2 — minimum readable gap between the two fighters (px, hurt-box edge
+// to hurt-box edge). R1's cover + play shots froze the fighters
+// chest-to-chest as one orange-teal blob at 300px; the gap is enforced
+// whenever neither fighter is winding up or landing a strike (world.js
+// separateFighters). Attacks still connect: every light reaches 125px+,
+// and the AI's reach test (ai.js reachOf) counts the same geometry, so
+// the enforced gap can never strand the AI out of range.
+export const MIN_GAP = 48;
+
+// V2 — comeback ("SEMANGAT MEMBARA"): when a fighter's HP drops below
+// this they ignite — a visible state change, not a hidden number. The
+// modifiers live in fighter.js (takeHit / update); the callout and the
+// rising embers live in world.js (updateComeback).
+export const COMEBACK_HP = 30;
+export const COMEBACK_DMG_OUT = 1.5; // damage this fighter deals while burning
+export const COMEBACK_DMG_IN = 1.25; // damage this fighter takes while burning
+export const COMEBACK_DRAIN_PER_SEC = 5; // spirit meter burned while alight
+
 export const PALETTE = {
   sky: '#141a33',
   far: '#232c52',
