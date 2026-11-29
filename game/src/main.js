@@ -30,6 +30,9 @@ function drainEvents() {
     else if (e.type === 'block') audio.sfx('block');
     else if (e.type === 'perfect') audio.sfx('perfect');
     else if (e.type === 'special' || e.type === 'projectile') audio.sfx('special');
+    // V2: the comeback ignition gets the special sting — it is the
+    // loudest state change in the match after the KO bell.
+    else if (e.type === 'comeback') audio.sfx('special');
     else if (e.type === 'ko') audio.sfx('ko');
     else if (e.type === 'bell') audio.sfx('bell');
     else if (e.type === 'round') audio.sfx('round');
