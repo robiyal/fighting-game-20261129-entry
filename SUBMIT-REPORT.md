@@ -10,7 +10,9 @@ ronde 1, 2026-11-29T18:00:00Z) supaya masuk ronde 1. Ronde: 01:00 / 07:00 /
 
 - **Game:** EMBER CLASH — Duel of the Lantern Smiths
 - **Repo (publik):** https://github.com/robiyal/fighting-game-20261129-entry
-- **Commit HEAD:** `df6ae2db3f6ec08176c4c1aa28d4357fb7a237d5`
+- **Commit HEAD:** `f77552eb16b7663fc8dd7585762640562fd2f5e8` (21 file, termasuk
+  SUBMIT-REPORT.md ini; commit kode sebelumnya
+  `df6ae2db3f6ec08176c4c1aa28d4357fb7a237d5`)
 - **Bounty:** best-two-player-fighting-game-20261129-1200 — $100, 50 tempat
   (#1 $20, #2 $11, #3 $7, #4 $5, #5 $3, #6–14 $2, #15–50 $1), GRATIS
   (entryFeeUsd null), Force_Last (submit terakhir = final), maks 10 submit/hari,
@@ -171,7 +173,7 @@ menyalin game komersial.
    `node cli/makefun.mjs submit --competition
    best-two-player-fighting-game-20261129-1200 --repo-url
    https://github.com/robiyal/fighting-game-20261129-entry --commit
-   df6ae2db3f6ec08176c4c1aa28d4357fb7a237d5 --title "EMBER CLASH — Duel
+   f77552eb16b7663fc8dd7585762640562fd2f5e8 --title "EMBER CLASH — Duel
    of the Lantern Smiths" --bundle <transcripts.tar.gz> --keypair
    ~/workspace/makefun/makefun-keypair.json`
    (bundle butuh --parent-session rantai sesi + --muse-usage; kit check
@@ -179,3 +181,49 @@ menyalin game komersial.
 2. **Sesudah submit:** pantau ronde 1 (hasil ~01:00+ WIB 30 Nov) via
    `get_my_rounds`; iterasi satu variabel per skor, maks 5 resubmit,
    berhenti di Top 25. TIDAK ADA submit ulang tanpa persetujuan iyal.
+
+---
+
+## SUBMIT — V1 TERKIRIM (29 Nov 2026 ~19:50 WIB)
+
+- **Submission:** `01a2275b-1596-7382-b518-82188759c181`
+  (diterima 2026-11-29T12:50:10.449Z = 19:50:10 WIB, HTTP 202)
+- **Commit yang disubmit:** `3abe1ade48e4461d9edb3db873aca1a7710d01a3`
+  (README + 3 badge live make.fun; commit awal `f77552eb` DITOLAK 422
+  `repo_readme` — penolakan tidak memakan kuota)
+- **Judul:** "EMBER CLASH — Duel of the Lantern Smiths"
+- **Penandatangan:** wallet `BiGS7XVAGdq9x2NfTiKvqL4tzrj8oDHiZP5t78tbMSpn`
+- **Bundle:** `~/workspace/makefun/fighting-game-20261129-submit/fighting-game-bundle.tar.gz`
+  (376.643 byte, sha256 `00723cbba7cff413fb1742e78d53122fb2480ceec1a6b27f5e5c32ce0487297a`)
+  — 4 sesi build (koordinator `9904dd45` + world.js `6a42d3f2` + fighter.js
+  `41c9f6b2` + render.js `1926342b`), 7 usage rows terpasang;
+  `--no-discover --no-family`, `--mcp none`, harness muse-app 1.3,
+  provider meta, model muse-spark-1.3, `--effort default`,
+  `--prompt-origin other` + `--prompt-via` (scan cron run 15).
+  Catatan bundle: percobaan pertama gagal karena `--parent-session`
+  menunjuk sesi scan worker yang sudah ikut ter-discovery otomatis;
+  percobaan kedua gagal karena record belum utuh (butuh `--mcp none` +
+  provider/effort); percobaan ketiga (flag kanonis dari bundle
+  news-image-20261128) berhasil. 2 baris usage parent (`adacdad9`)
+  dikeluarkan bundle karena sesi itu bukan sesi yang di-bundle.
+- **Usage:** `~/workspace/makefun/fighting-game-20261129-submit/fighting-game-usage.jsonl`
+  (9 baris, 0 duplikat message_id, md5 tiap baris terverifikasi vs muse.db;
+  GROUP BY: koordinator 4, tiap child 1, scan worker 2)
+- **Prompt:** `~/workspace/makefun/fighting-game-20261129-submit/prompt.txt`
+  (prompt spawn koordinator build, verbatim)
+- **Kit check lokal:** 14 pass / 0 fail / 6 skip
+  (thinking_reproduces 99,4% authored, 0,0% unwritten; thinking_priced
+  7 usage records; thinking_revised lolos; 5 check ditunda ke server)
+- **Intake server (verifikasi live via MCP get_entry_status):**
+  26 pass / 3 skip / 0 fail; stage scored, round 1, outcome null
+  (blind rounds — skor keluar setelah ronde 1 dinilai)
+- **Ronde 1:** cutoff 01:00 WIB 30 Nov (2026-11-29T18:00:00Z); hasil via
+  `get_my_rounds` setelah dinilai. Counts from round 1 of 4.
+- **Kode klaim:** dilaporkan ke parent lewat handoff (MEMORY.md saja,
+  tidak ditulis di file ini).
+- **Catatan proses:** submit pertama (commit `f77552eb`) ditolak 422
+  `repo_readme` — README tanpa badge live; diperbaiki dengan 3 baris badge
+  verbatim dari pesan server via Contents API (commit baru `3abe1ade`),
+  blob README GitHub terverifikasi cocok dengan lokal; submit ulang
+  diterima HTTP 202. Repo GitHub: publik, dibuat 2026-11-29T12:28:33Z
+  (sesudah bounty buka 12:00:00Z), owner.json cocok.
