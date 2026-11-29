@@ -47,14 +47,21 @@ export function draw(ctx, world, now) {
   ctx.save(); // world layer, deterministic shake (sin-based, no Math.random)
   if (shake > 0.01) ctx.translate(Math.sin(now * 97.13) * shake * 10, Math.cos(now * 83.7) * shake * 8);
   drawStage(ctx, now);
-  drawShadows(ctx, fighters);
-  for (const f of fighters) drawFighter(ctx, f, now);
+  if (world.coverShot) {
+    // Poster cover (V2): the staged clash is drawn as two separated
+    // full-body silhouettes with speed lines and one giant impact banner
+    // — the live fighters (and their floats) are not drawn in this shot.
+    drawCoverScene(ctx, world, now);
+  } else {
+    drawShadows(ctx, fighters);
+    for (const f of fighters) drawFighter(ctx, f, now);
+  }
   drawProjectiles(ctx, world.projectiles || [], now);
   drawParticles(ctx, world.particles || []);
-  drawFloats(ctx, world.floats || []);
+  if (!world.coverShot) drawFloats(ctx, world.floats || []);
   ctx.restore();
   // HUD + banners are never shaken, so they stay readable at 300px.
-  if (world.phase !== 'title') drawHud(ctx, world);
+  if (world.phase !== 'title') drawHud(ctx, world, now);
   drawBanner(ctx, world, now);
 }
 // ------------------------------------------------------------------ stage
@@ -210,6 +217,16 @@ function drawFighter(ctx, f, now) {
     ctx.globalAlpha = 0.5 + 0.3 * Math.sin(now * 14);
     ctx.fillStyle = a; ctx.fillRect(-130, -230, 260, 260); ctx.globalAlpha = 1;
   }
+  // Comeback aura (V2): a burning fighter glows ember-red behind the
+  // body, pulsing with `now` — the state change reads frozen in a still.
+  if (f.isComeback && f.isComeback()) {
+    const c = ctx.createRadialGradient(0, -100, 8, 0, -100, 150);
+    c.addColorStop(0, 'rgba(255,90,20,0.75)');
+    c.addColorStop(0.55, 'rgba(255,122,26,0.35)');
+    c.addColorStop(1, 'rgba(255,122,26,0)');
+    ctx.globalAlpha = 0.5 + 0.3 * Math.sin(now * 11);
+    ctx.fillStyle = c; ctx.fillRect(-150, -250, 300, 300); ctx.globalAlpha = 1;
+  }
   ctx.rotate(lean); ctx.translate(0, bob + crouch);
   // Lit side: toward the giant lantern in world space, mapped to local space.
   const litLocal = (LANTERN_X > f.x ? 1 : -1) * dir;
@@ -361,24 +378,47 @@ function drawSpear(ctx, f, now) {
   }
 }
 
-// Lying figure for 'down' / 'ko', with circling stars when KO'd.
+// Lying figure for 'down' / 'ko' — a BODY, not a box (V2): two bent legs
+// with feet, a tapered torso with a sash, two sprawled arms, a head with a
+// headband and (when KO'd) circling stars. R1's version read as a flat
+// green rectangle at 300px.
 function drawLying(ctx, f, now, s) {
   const def = f.def, dir = f.facing >= 0 ? 1 : -1;
+  const pants = shade(def.color, 0.45), skin = def.skin;
   ctx.save(); ctx.translate(f.x, f.y - 14 * s); ctx.scale(dir * s, s);
-  ctx.fillStyle = shade(def.color, 0.45); ctx.fillRect(-78, -14, 62, 26); // legs
-  ctx.fillStyle = def.color; ctx.fillRect(-18, -20, 62, 34); // torso
-  ctx.fillStyle = shade(def.color, 0.55); ctx.fillRect(-18, -20, 16, 34); // dark side
-  ctx.fillStyle = def.accent; ctx.fillRect(2, -20, 10, 34); // sash
-  disc(ctx, 58, -4, 19, def.skin); // head
+  // Legs: bent at the knee, feet apart — two legs, not one slab.
+  limb(ctx, -12, -4, -46, -24, -74, -10, pants, 16); // top leg
+  limb(ctx, -8, 8, -38, 28, -66, 22, shade(pants, 1.25), 16); // bottom leg
+  disc(ctx, -78, -8, 9, def.dark); // feet / shoes
+  disc(ctx, -70, 24, 9, shade(def.dark, 1.3));
+  // Torso: tapered, chest high, waist low — with sash and dark side.
+  ctx.beginPath();
+  ctx.moveTo(-24, -22); ctx.lineTo(38, -26); ctx.lineTo(46, 6); ctx.lineTo(-18, 10);
+  ctx.closePath(); ctx.fillStyle = def.color; ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-24, -22); ctx.lineTo(6, -24); ctx.lineTo(8, 10); ctx.lineTo(-18, 10);
+  ctx.closePath(); ctx.fillStyle = shade(def.color, 0.55); ctx.globalAlpha = 0.5; ctx.fill(); ctx.globalAlpha = 1;
+  ctx.fillStyle = def.accent; ctx.fillRect(6, -24, 9, 32); // sash
+  disc(ctx, 30, -14, 6, def.accent); // chest emblem, visible on the body
+  // Arms: one draped across the chest, one sprawled on the floor.
+  limb(ctx, 30, -12, 8, -24, -10, -28, skin, 11);
+  disc(ctx, -12, -28, 8, skin);
+  limb(ctx, 28, 2, 4, 22, -16, 30, shade(skin, 0.8), 11);
+  disc(ctx, -18, 30, 8, shade(skin, 0.8));
+  // Head: clear of the torso, headband + closed eye + hair/topknot.
+  if (def.id === 'tirta') { // long hair pooled on the floor behind the head
+    ctx.fillStyle = '#12233a';
+    ctx.beginPath(); ctx.ellipse(78, 2, 16, 9, 0.4, 0, Math.PI * 2); ctx.fill();
+  }
+  disc(ctx, 60, -6, 20, skin);
   ctx.strokeStyle = def.id === 'bara' ? '#e63946' : PALETTE.teal; ctx.lineWidth = 6;
-  ctx.beginPath(); ctx.moveTo(42, -12); ctx.lineTo(72, -12); ctx.stroke(); // headband
+  ctx.beginPath(); ctx.moveTo(44, -14); ctx.lineTo(74, -14); ctx.stroke();
+  if (def.id === 'bara') { disc(ctx, 62, -28, 7, '#2b1a12'); disc(ctx, 62, -28, 3, PALETTE.gold); }
   ctx.strokeStyle = '#14121e'; ctx.lineWidth = 2; // closed eye
-  ctx.beginPath(); ctx.moveTo(56, -6); ctx.lineTo(64, -6); ctx.stroke();
-  limb(ctx, 10, -6, -18, -26, -34, -30, def.skin, 11); // sprawled arms
-  limb(ctx, 16, 6, -6, 26, -20, 30, shade(def.skin, 0.8), 11);
+  ctx.beginPath(); ctx.moveTo(58, -8); ctx.lineTo(66, -8); ctx.stroke();
   if (f.state === 'ko') for (let i = 0; i < 3; i++) { // circling stars
     const a = now * 3 + (i * Math.PI * 2) / 3;
-    drawStar(ctx, 58 + Math.cos(a) * 32, -18 + Math.sin(a) * 16, 7, PALETTE.gold);
+    drawStar(ctx, 60 + Math.cos(a) * 32, -20 + Math.sin(a) * 16, 7, PALETTE.gold);
   }
   ctx.restore();
 }
@@ -429,12 +469,142 @@ function drawFloats(ctx, floats) {
   for (const fl of floats) {
     const age = clamp((fl.t || 0) / (fl.life || 1), 0, 1);
     ctx.globalAlpha = 1 - age;
-    text(ctx, fl.text, fl.x, fl.y - (fl.t || 0) * 46, 'bold 26px Arial, sans-serif', fl.color || PALETTE.cream, 'center', 5);
+    if (fl.big) {
+      // Giant banner-style callout (V2): white type, thick dark outline,
+      // gold glow behind — readable at 300px, never dark-on-dark. Long
+      // text ("SEMANGAT MEMBARA") steps down a size so it keeps air at
+      // the frame edges even with the x-clamp.
+      const bx = clamp(fl.x, 340, 940), by = fl.y - (fl.t || 0) * 18;
+      const size = fl.text.length > 10 ? 52 : 64;
+      const g = ctx.createRadialGradient(bx, by, 8, bx, by, 160);
+      g.addColorStop(0, 'rgba(255,197,61,0.5)'); g.addColorStop(1, 'rgba(255,197,61,0)');
+      ctx.fillStyle = g; ctx.fillRect(bx - 160, by - 160, 320, 320);
+      text(ctx, fl.text, bx, by, 'bold ' + size + 'px Arial, sans-serif', '#ffffff', 'center', 12);
+    } else {
+      text(ctx, fl.text, fl.x, fl.y - (fl.t || 0) * 46, 'bold 26px Arial, sans-serif', fl.color || PALETTE.cream, 'center', 5);
+    }
   }
   ctx.globalAlpha = 1;
 }
+// ------------------------------------------------------------------- cover
+// V2 poster cover: two separated full-body silhouettes, speed lines, one
+// giant impact banner. Drawn ONLY for ?shot=cover (world.coverShot).
+// A silhouette is a near-black body + fighter-coloured rim light +
+// headband, so the two figures read as two people at 300px with zero
+// detail noise. All geometry is fixed (deterministic); sway uses `now`,
+// fixed at 7.5 in shot mode.
+function drawCoverScene(ctx, world, now) {
+  const fighters = world.fighters || [];
+  if (fighters.length < 2) return;
+  const [f1, f2] = fighters;
+  const IX = 640, IY = 380; // impact point, dead centre
+  // Ground shadows under the silhouette positions (drawShadows is
+  // skipped in cover mode because the live fighters are not drawn).
+  ctx.globalAlpha = 0.42; ctx.fillStyle = '#0a0c1e';
+  ctx.beginPath(); ctx.ellipse(440, 612, 90, 12, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(840, 612, 90, 12, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 1;
+  // Speed lines radiating from the impact point (behind the figures).
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2 + 0.13;
+    const len = 120 + ((i * 53) % 140);
+    const r0 = 150, r1 = r0 + len;
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(255,197,61,0.75)' : 'rgba(255,243,214,0.5)';
+    ctx.lineWidth = i % 3 === 0 ? 5 : 3;
+    ctx.beginPath();
+    ctx.moveTo(IX + Math.cos(a) * r0, IY + Math.sin(a) * r0 * 0.72);
+    ctx.lineTo(IX + Math.cos(a) * r1, IY + Math.sin(a) * r1 * 0.72);
+    ctx.stroke();
+  }
+  ctx.restore();
+  // Impact burst: gold glow + star at the centre.
+  const g = ctx.createRadialGradient(IX, IY, 8, IX, IY, 210);
+  g.addColorStop(0, 'rgba(255,214,90,0.85)');
+  g.addColorStop(0.45, 'rgba(255,122,26,0.4)');
+  g.addColorStop(1, 'rgba(255,122,26,0)');
+  ctx.fillStyle = g; ctx.fillRect(IX - 210, IY - 210, 420, 420);
+  drawStar(ctx, IX, IY, 46, '#ffe9a8');
+  drawStar(ctx, IX, IY, 26, '#ffffff');
+  // The two silhouettes, lunging at each other across a clear gap.
+  drawSilhouette(ctx, f1, 440, 1, now);
+  drawSilhouette(ctx, f2, 840, -1, now);
+  // One giant impact banner.
+  text(ctx, 'BRAK!', IX, 232, 'bold 150px Arial, sans-serif', PALETTE.gold, 'center', 14);
+  text(ctx, 'BARA  VS  TIRTA', IX, 330, 'bold 30px Arial, sans-serif', PALETTE.cream, 'center', 6);
+}
+
+// One full-body silhouette: near-black body, fighter-coloured rim light
+// on the centre-facing edge, headband + weapon silhouette. Posed
+// mid-lunge toward the centre; the two figures never touch.
+function drawSilhouette(ctx, f, x, dir, now) {
+  const def = f.def;
+  const s = (def.height || 200) / 200;
+  const SIL = '#0b0e1f', RIM = def.color;
+  ctx.save();
+  ctx.translate(x, VIEW.ground);
+  ctx.scale(dir * s, s);
+  const lean = def.id === 'bara' ? 0.14 : -0.1;
+  ctx.rotate(lean);
+  const hipY = -102;
+  // Legs: front leg lunging forward, rear leg trailing.
+  if (def.id === 'bara') {
+    limb(ctx, -6, hipY, -40, -30, -58, 0, SIL, 17); // rear leg
+    limb(ctx, 6, hipY, 34, -46, 58, -2, SIL, 17); // lunging front leg
+    disc(ctx, -58, 0, 9, SIL); disc(ctx, 58, -2, 9, SIL);
+  } else {
+    limb(ctx, -6, hipY, -34, -40, -52, -4, SIL, 17);
+    limb(ctx, 6, hipY, 30, -52, 52, -6, SIL, 17);
+    disc(ctx, -52, -4, 9, SIL); disc(ctx, 52, -6, 9, SIL);
+  }
+  // Torso: tapered silhouette.
+  ctx.beginPath();
+  ctx.moveTo(-30, -118); ctx.lineTo(30, -118); ctx.lineTo(24, -44); ctx.lineTo(-24, -44);
+  ctx.closePath(); ctx.fillStyle = SIL; ctx.fill();
+  // Rim light on the centre-facing edge (local +x maps toward the centre
+  // for both figures: Bara faces right, Tirta faces left).
+  ctx.strokeStyle = RIM; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(29, -116); ctx.lineTo(23, -46); ctx.stroke();
+  // Head + headband.
+  const hx = 8, hy = -146;
+  if (def.id === 'tirta') {
+    ctx.fillStyle = SIL;
+    ctx.beginPath(); ctx.moveTo(hx - 12, hy - 8);
+    ctx.quadraticCurveTo(hx - 34, hy - 40, hx - 30, hy + 6);
+    ctx.quadraticCurveTo(hx - 22, hy + 34, hx - 12, hy + 30);
+    ctx.quadraticCurveTo(hx - 16, hy, hx - 12, hy - 8); ctx.closePath(); ctx.fill();
+  }
+  disc(ctx, hx, hy, 21, SIL);
+  ctx.strokeStyle = def.id === 'bara' ? '#e63946' : PALETTE.teal; ctx.lineWidth = 7;
+  ctx.beginPath(); ctx.moveTo(hx - 19, hy - 8); ctx.lineTo(hx + 19, hy - 8); ctx.stroke();
+  const flut = Math.sin(now * 5 + x) * 4; // fluttering headband tails
+  limb(ctx, hx - 18, hy - 6, hx - 32, hy - 2 + flut, hx - 40, hy + 6 + flut, def.id === 'bara' ? '#e63946' : PALETTE.teal, 5);
+  if (def.id === 'bara') { disc(ctx, hx + 2, hy - 24, 8, '#2b1a12'); disc(ctx, hx + 2, hy - 24, 3, PALETTE.gold); }
+  // Arms + weapon, mid-strike toward the centre.
+  if (def.id === 'bara') {
+    // Front fist extended toward the impact point, glowing ember.
+    limb(ctx, 16, -108, 44, -104, 66, -100, SIL, 13);
+    disc(ctx, 66, -100, 10, SIL);
+    const gg = ctx.createRadialGradient(66, -100, 2, 66, -100, 30);
+    gg.addColorStop(0, 'rgba(255,150,40,0.9)'); gg.addColorStop(1, 'rgba(255,150,40,0)');
+    ctx.fillStyle = gg; ctx.fillRect(36, -130, 60, 60);
+    limb(ctx, -14, -108, 0, -86, -10, -100, SIL, 12); // rear arm guarding
+  } else {
+    // Spear levelled at the impact point.
+    limb(ctx, 16, -108, 44, -102, 62, -98, SIL, 12);
+    limb(ctx, -14, -108, 2, -88, -8, -100, SIL, 12);
+    ctx.strokeStyle = SIL; ctx.lineWidth = 6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(10, -60); ctx.lineTo(150, -96); ctx.stroke();
+    ctx.fillStyle = '#dfe9f5';
+    ctx.beginPath(); ctx.moveTo(176, -101); ctx.lineTo(148, -110); ctx.lineTo(148, -92); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = RIM; ctx.lineWidth = 3; // teal rim on the spear tip
+    ctx.beginPath(); ctx.moveTo(150, -96); ctx.lineTo(176, -101); ctx.stroke();
+  }
+  ctx.restore();
+}
 // ---------------------------------------------------------------------- HUD
-function drawHud(ctx, world) {
+function drawHud(ctx, world, now) {
   const fighters = world.fighters || [];
   if (fighters.length < 2) return;
   const [f1, f2] = fighters, barY = 26, barH = 26, barW = 500;
@@ -460,8 +630,8 @@ function drawHud(ctx, world) {
   text(ctx, String(secs), 640, 54, 'bold 64px Arial, sans-serif', low ? PALETTE.red : PALETTE.cream, 'center', 7);
   text(ctx, 'RONDE ' + (world.round || 1), 640, 108, 'bold 20px Arial, sans-serif', PALETTE.gold, 'center', 5);
   // Spirit meters, bottom corners, labelled SEMANGAT.
-  drawMeter(ctx, 44, 664, f1, PALETTE.ember);
-  drawMeter(ctx, 1236 - 280, 664, f2, PALETTE.teal);
+  drawMeter(ctx, 44, 664, f1, PALETTE.ember, now);
+  drawMeter(ctx, 1236 - 280, 664, f2, PALETTE.teal, now);
 }
 
 // One health bar. dir=1 drains from the right (left player), -1 from the left.
@@ -485,12 +655,18 @@ function drawHealthBar(ctx, x, y, w, h, frac, c1, c2, dir) {
   ctx.strokeStyle = 'rgba(255,243,214,0.9)'; ctx.lineWidth = 2.5; path(); ctx.stroke(); // white border
 }
 
-function drawMeter(ctx, x, y, f, color) {
+function drawMeter(ctx, x, y, f, color, now) {
   const w = 280, h = 16, frac = clamp((f.meter || 0) / MAX_METER, 0, 1), ready = (f.meter || 0) >= 50;
-  text(ctx, 'SEMANGAT', x, y - 12, 'bold 18px Arial, sans-serif', PALETTE.cream, 'left', 4);
+  const burning = f.isComeback && f.isComeback();
+  // V2: a burning fighter's meter is labelled MEMBARA! in red with a
+  // pulsing red border — the comeback reads in the HUD, not just in the aura.
+  text(ctx, burning ? 'MEMBARA!' : 'SEMANGAT', x, y - 12, 'bold 18px Arial, sans-serif', burning ? PALETTE.red : PALETTE.cream, 'left', 4);
   if (ready) text(ctx, 'SIAP!', x + w, y - 12, 'bold 20px Arial, sans-serif', PALETTE.gold, 'right', 5);
   ctx.fillStyle = 'rgba(10,12,26,0.85)'; rr(ctx, x, y, w, h, 8); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,243,214,0.7)'; ctx.lineWidth = 2; rr(ctx, x, y, w, h, 8); ctx.stroke();
+  ctx.strokeStyle = burning ? PALETTE.red : 'rgba(255,243,214,0.7)';
+  ctx.lineWidth = burning ? 3 : 2;
+  if (burning) ctx.globalAlpha = 0.65 + 0.35 * Math.sin((now || 0) * 9);
+  rr(ctx, x, y, w, h, 8); ctx.stroke(); ctx.globalAlpha = 1;
   if (frac > 0) {
     const grad = ctx.createLinearGradient(x, y, x + w, y);
     grad.addColorStop(0, ready ? PALETTE.gold : color);
@@ -532,12 +708,15 @@ function drawBanner(ctx, world, now) {
     return;
   }
   if (phase === 'roundEnd') {
-    if (world.drawRound) text(ctx, 'SERI!', 640, 280, 'bold 110px Arial, sans-serif', PALETTE.cream, 'center', 9);
-    else if (world.roundWinner || world.winner) text(ctx, 'K.O.!', 640, 280, 'bold 120px Arial, sans-serif', PALETTE.red, 'center', 10);
-    else text(ctx, 'WAKTU HABIS!', 640, 280, 'bold 80px Arial, sans-serif', PALETTE.gold, 'center', 9);
+    // V2: the banner and the winner line are 150px apart (was 100px) —
+    // R1's win shot had the winner line crowding the "K.O.!" and a ghost
+    // "K.O." float behind it (the float is gone too, see world.js).
+    if (world.drawRound) text(ctx, 'SERI!', 640, 250, 'bold 110px Arial, sans-serif', PALETTE.cream, 'center', 9);
+    else if (world.roundWinner || world.winner) text(ctx, 'K.O.!', 640, 250, 'bold 120px Arial, sans-serif', PALETTE.red, 'center', 10);
+    else text(ctx, 'WAKTU HABIS!', 640, 250, 'bold 80px Arial, sans-serif', PALETTE.gold, 'center', 9);
     const wName = fighterName(world, world.roundWinner || world.winner);
-    if (world.drawRound) text(ctx, 'TIDAK ADA YANG MENANG', 640, 380, 'bold 32px Arial, sans-serif', PALETTE.cream, 'center', 6);
-    else if (wName) text(ctx, wName + ' MEMENANGKAN RONDE', 640, 380, 'bold 32px Arial, sans-serif', PALETTE.cream, 'center', 6);
+    if (world.drawRound) text(ctx, 'TIDAK ADA YANG MENANG', 640, 400, 'bold 32px Arial, sans-serif', PALETTE.cream, 'center', 6);
+    else if (wName) text(ctx, wName + ' MEMENANGKAN RONDE', 640, 400, 'bold 32px Arial, sans-serif', PALETTE.cream, 'center', 6);
     return;
   }
   if (phase === 'matchEnd') {
