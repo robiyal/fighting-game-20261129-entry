@@ -50,9 +50,12 @@ export function createWorld(seed) {
     phaseT: 0,
     // Frames stepped since creation (drives the comeback ember rate).
     frames: 0,
-    // True while the staged cover shot is drawn (render.js draws the
-    // poster silhouettes instead of the live fighters).
-    coverShot: false,
+    // V3 cinematic impact frame: { x, y, text, t, life, kind } while a
+    // hit's speed lines + burst + onomatopoeia are on screen, or null.
+    // Set in resolveAttack / updateProjectiles / endRound (KO echo),
+    // advanced in updateFx. render.js draws it from the real impact
+    // point — the word names the move that landed.
+    impactFx: null,
     // Current round (1-based; first to ROUNDS_TO_WIN takes the match).
     round: 1,
     // Seconds left on the round timer (counts down during 'fight').
@@ -87,7 +90,7 @@ export function createWorld(seed) {
     reset() {
       this.phase = 'title';
       this.phaseT = 0;
-      this.coverShot = false;
+      this.impactFx = null;
       this.round = 1;
       this.timer = TIMER_SECONDS;
       this.winner = null;
@@ -371,15 +374,26 @@ export function createWorld(seed) {
       this.shake = res.ko ? 1 : 0.45;
       this.spawnBurst(ix, iy, '#ffd34d', 8, 300);
       this.spawnBurst(ix, iy, '#ff6a1a', 4, 220);
+      // V3 impact frame: speed lines + burst + one onomatopoeia word at
+      // the real impact point. The word names the move — BRAK! light,
+      // DUAR! heavy, KRAK! special, PERFECT! (white) for a perfect block.
+      // One big callout at a time: a stale big float (PERFECT! /
+      // SEMANGAT MEMBARA from seconds ago) is cleared first, or it stacks
+      // on the impact word the way it did in the first 300px check.
+      // Hitstop freezes the pose, so a staged shot taken now IS the
+      // impact frame.
+      this.floats = this.floats.filter((fl) => !fl.big);
+      const ono = perfect ? 'PERFECT!' : move.key === 'heavy' ? 'DUAR!' : move.key === 'special' ? 'KRAK!' : 'BRAK!';
+      this.impactFx = { x: ix, y: iy, text: ono, t: 0, life: 0.55, kind: perfect ? 'perfect' : 'hit', color: perfect ? '#ffffff' : '#ffc53d' };
 
       if (res.blocked) {
         // Half spirit on a blocked swing; a perfect block is free.
         A.meter = Math.min(MAX_METER, Math.max(0, A.meter + (move.meter || 0) / 2));
         if (perfect) {
           this.events.push({ type: 'perfect' });
-          // V2: giant white callout with a gold glow behind it — the old
-          // 26px gold text vanished dark-on-dark in the play shot.
-          this.addFloat(ix, iy - 24, 'PERFECT!', '#ffffff', { big: true });
+          // V3: no separate PERFECT! big float — the impact frame IS the
+          // callout (the word is the impact text, white). The V2 float
+          // stacked on BRAK!/DUAR! in the first 300px check.
         } else {
           this.events.push({ type: 'block' });
           this.addFloat(ix, iy - 24, 'BLOCK', '#cbd5e1');
@@ -425,6 +439,9 @@ export function createWorld(seed) {
         const sparkColor = p.owner === this.fighters[0] ? '#ff7a1a' : '#2ec4b6';
         this.spawnBurst(p.x, p.y, sparkColor, 10, 260);
         this.hitstop = p.move.hitstop || 0;
+        // V3: one big callout at a time — clear a stale big float first.
+        this.floats = this.floats.filter((fl) => !fl.big);
+        this.impactFx = { x: p.x, y: p.y, text: 'DUAR!', t: 0, life: 0.55, kind: 'hit', color: '#ffc53d' };
         this.shake = res.ko ? 1 : 0.35;
         if (res.blocked) {
           p.owner.meter = Math.min(MAX_METER, Math.max(0, p.owner.meter + (p.move.meter || 0) / 2));
@@ -480,6 +497,14 @@ export function createWorld(seed) {
         this.events.push({ type: ko ? 'ko' : 'round' });
         this.shake = 1;
         this.spawnBurst(w.x, w.y - w.def.height * 0.5, '#ffd34d', 26, 320);
+        // V3: the KO blow's impact frame echoes into the round-end shot —
+        // a longer life so the win screenshot still carries speed lines +
+        // burst behind the K.O.! banner (lines + burst only — the banner
+        // owns the words; a DUAR! text stacked on the winner line in the
+        // first 300px check).
+        if (ko) {
+          this.impactFx = { x: loser.x, y: loser.y - loser.def.height * 0.55, text: 'DUAR!', t: 0, life: 1.2, kind: 'ko', color: '#ffc53d' };
+        }
         // V2: no 'K.O.!' / 'TIME!' / 'DRAW' float here — the round-end
         // banner already says it, and the float ghosted behind "K.O.!"
         // in R1's win shot (defect #3).
@@ -515,6 +540,12 @@ export function createWorld(seed) {
     updateFx(dt) {
       this.updateParticles(dt);
       this.updateFloats(dt);
+      // V3: the impact frame ages out on its own clock (it also advances
+      // through hitstop, because the hitstop branch calls updateFx).
+      if (this.impactFx) {
+        this.impactFx.t += dt;
+        if (this.impactFx.t > this.impactFx.life) this.impactFx = null;
+      }
       this.shake = Math.max(0, this.shake - dt * 2.2);
     },
 
