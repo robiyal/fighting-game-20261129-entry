@@ -86,9 +86,11 @@ for (const name of ['cover', 'play', 'win', 'ko']) {
     `impactFx=${fx ? fx.text + ' @(' + Math.round(fx.x) + ',' + Math.round(fx.y) + ') ' + fx.kind : 'NONE'}`);
   if (name === 'cover') check(world.phase === 'fight', 'cover stays in fight phase');
   if (name === 'cover') check(!!fx && ['BRAK!', 'DUAR!', 'KRAK!', 'PERFECT!'].includes(fx.text), 'cover freezes on a live impact frame');
-  if (name === 'cover') check(!!fx && fx.text === 'BRAK!', 'cover impact is a TIRTA light (BRAK!)');
-  if (name === 'cover') check(f2.state === 'attack' && f1.state === 'hit', 'cover: Tirta extended, Bara reeling');
-  if (name === 'cover') check(gap >= 70, `cover gap is long-range (>=70, got ${gap.toFixed(1)})`);
+  if (name === 'cover') check(!!fx && fx.text === 'BRAK!', 'cover impact is a light hit (BRAK!)');
+  if (name === 'cover') check(burning.length === 2, `cover: BOTH fighters burning (got [${burning}])`);
+  if (name === 'cover') check(f1.hp < 30 && f2.hp < 30, `cover: both HP below 30 (got [${f1.hp},${f2.hp}])`);
+  if (name === 'cover') check((f1.state === 'attack' && f2.state === 'hit') || (f2.state === 'attack' && f1.state === 'hit'), 'cover: attacker extended, defender reeling');
+  if (name === 'cover') check(gap >= 40, `cover gap is visible (>=40, got ${gap.toFixed(1)})`);
   if (name === 'cover') check((f1.x + f2.x) / 2 >= 440 && (f1.x + f2.x) / 2 <= 840, 'cover midpoint near centre');
   if (name === 'play') check(world.phase === 'fight', 'play stays in fight phase');
   if (name === 'play') check(burning.length >= 1, 'play shows a burning fighter');
