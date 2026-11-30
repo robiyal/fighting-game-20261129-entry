@@ -1,18 +1,34 @@
-// EMBER CLASH — render.js
+// EMBER CLASH — render.js (V3 "DUEL SINEMATIK")
 // Draws everything, every frame, from the world object. No external assets,
 // no DOM, no Math.random — all sway/glow is driven by `now` (seconds), so
 // the picture is deterministic for a given moment. Route B depth pass:
 // every object has a lit side (toward the giant lantern, top-right) and a
 // dark side. Readable at 300px: big shapes, high contrast, huge banners
 // with dark outlines on all text.
+//
+// V3 — the fighters ARE silhouettes: solid near-black bodies + a
+// fighter-coloured backlight glow + rim light on the lantern-facing edge,
+// headband, sash and weapon glint as the only colour on the body. One
+// rendering path for live play and for every staged shot — the game is a
+// sequence of poster frames, and every frame still reads as a fighting
+// game being played (HUD, timer, meters, real poses, real hit reactions).
+// V2's poster-only cover (fixed silhouettes, no hit landing) is GONE:
+// the cover is now a real impact frame frozen in hitstop, and every clean
+// hit raises an impact frame of its own — speed lines + burst + one
+// onomatopoeia word ("BRAK!" / "DUAR!" / "KRAK!" / "PERFECT!") at the real
+// impact point (world.impactFx, set in world.js resolveAttack).
 // Contract (config.js): VIEW, PALETTE, MAX_HP, MAX_METER, ROUNDS_TO_WIN,
 // TIMER_SECONDS. World: phase, phaseT, round, timer, fighters, particles,
-// floats, projectiles, shake, winner, roundWinner, drawRound. Fighter:
-// def, x, y (feet), facing, hp, meter, roundsWon, state, t, move, walkPhase.
+// floats, projectiles, shake, winner, roundWinner, drawRound, impactFx.
+// Fighter: def, x, y (feet), facing, hp, meter, roundsWon, state, t, move,
+// walkPhase.
 import { VIEW, PALETTE, MAX_HP, MAX_METER, ROUNDS_TO_WIN, TIMER_SECONDS } from './config.js';
 
 // Named light source: the giant paper lantern (lampion raksasa), top-right.
 const LANTERN_X = 1095, LANTERN_Y = 118, HORIZON = '#3a1f3d';
+// V3 silhouette ink: near-black, never pure black (keeps the rim + glow
+// readable against the dark stage).
+const SIL = '#0b0e1f';
 
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 function shade(hex, f) { // f<1 darkens, f>1 lightens a #rrggbb colour
@@ -47,18 +63,16 @@ export function draw(ctx, world, now) {
   ctx.save(); // world layer, deterministic shake (sin-based, no Math.random)
   if (shake > 0.01) ctx.translate(Math.sin(now * 97.13) * shake * 10, Math.cos(now * 83.7) * shake * 8);
   drawStage(ctx, now);
-  if (world.coverShot) {
-    // Poster cover (V2): the staged clash is drawn as two separated
-    // full-body silhouettes with speed lines and one giant impact banner
-    // — the live fighters (and their floats) are not drawn in this shot.
-    drawCoverScene(ctx, world, now);
-  } else {
-    drawShadows(ctx, fighters);
-    for (const f of fighters) drawFighter(ctx, f, now);
-  }
+  // V3 impact frame: speed lines live BEHIND the fighters (like the V2
+  // poster), the burst + onomatopoeia live IN FRONT of them, over the
+  // gap the hit opened between the two silhouettes.
+  if (world.impactFx) drawImpactLines(ctx, world.impactFx);
+  drawShadows(ctx, fighters);
+  for (const f of fighters) drawFighter(ctx, f, now);
   drawProjectiles(ctx, world.projectiles || [], now);
   drawParticles(ctx, world.particles || []);
-  if (!world.coverShot) drawFloats(ctx, world.floats || []);
+  if (world.impactFx) drawImpactBurst(ctx, world.impactFx);
+  drawFloats(ctx, world.floats || []);
   ctx.restore();
   // HUD + banners are never shaken, so they stay readable at 300px.
   if (world.phase !== 'title') drawHud(ctx, world, now);
@@ -191,6 +205,13 @@ function moveActive(f) { // true during a move's hit window
   return f.t >= s && f.t < s + a;
 }
 
+// V3 — one silhouette body per fighter. The pose code is V2's, the ink is
+// new: every body part is SIL, the only colour on the body is the rim
+// light (fighter colour on the lantern-facing edge), the headband, the
+// sash, and the weapon glint. A fighter-coloured backlight glow sits
+// behind the body so the dark shape never melts into the dark stage —
+// the glow is the edge that separates the two fighters at 300px, even
+// when they stand close in a strike window.
 function drawFighter(ctx, f, now) {
   const def = f.def, dir = f.facing >= 0 ? 1 : -1;
   const s = (def.height || 200) / 200; // ~200px tall on screen
@@ -210,6 +231,11 @@ function drawFighter(ctx, f, now) {
   if (state === 'win' || state === 'intro') bob = Math.sin(now * 2.4) * 2;
   if (state === 'attack' && f.move) lean = f.move.key === 'heavy' ? 0.16 : f.move.key === 'special' ? 0.1 : 0.22;
 
+  // Backlight glow: the fighter's own colour haloing the silhouette.
+  const bg = ctx.createRadialGradient(0, -100, 8, 0, -100, 160);
+  bg.addColorStop(0, def.color); bg.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.globalAlpha = 0.30;
+  ctx.fillStyle = bg; ctx.fillRect(-160, -260, 320, 320); ctx.globalAlpha = 1;
   // Special aura: pulsing glow in the fighter's colour behind the body.
   if (state === 'attack' && f.move && f.move.key === 'special') {
     const a = ctx.createRadialGradient(0, -100, 8, 0, -100, 130);
@@ -230,87 +256,75 @@ function drawFighter(ctx, f, now) {
   ctx.rotate(lean); ctx.translate(0, bob + crouch);
   // Lit side: toward the giant lantern in world space, mapped to local space.
   const litLocal = (LANTERN_X > f.x ? 1 : -1) * dir;
-  const dark = def.dark || shade(def.color, 0.55), pants = shade(def.color, 0.45), skin = def.skin;
 
-  // ---- legs, posed by state + walkPhase.
+  // ---- legs, posed by state + walkPhase (silhouette ink).
   const hipY = -102;
   if (state === 'jump') { // tucked legs
-    limb(ctx, -6, hipY, -22, -58, -8, -34, pants, 15); limb(ctx, 6, hipY, 24, -60, 34, -30, shade(pants, 1.25), 15);
-    disc(ctx, -8, -32, 8, dark); disc(ctx, 34, -28, 8, dark);
+    limb(ctx, -6, hipY, -22, -58, -8, -34, SIL, 15); limb(ctx, 6, hipY, 24, -60, 34, -30, SIL, 15);
+    disc(ctx, -8, -32, 8, SIL); disc(ctx, 34, -28, 8, SIL);
   } else if (state === 'attack' && f.move && f.move.key === 'heavy') { // wide lunge
-    limb(ctx, -6, hipY, -34, -6, -52, 0, pants, 15); limb(ctx, 6, hipY, 30, -22, 46, 0, shade(pants, 1.25), 15);
+    limb(ctx, -6, hipY, -34, -6, -52, 0, SIL, 15); limb(ctx, 6, hipY, 30, -22, 46, 0, SIL, 15);
   } else {
     const fwd = state === 'walk' ? legSwing : (state === 'idle' ? 6 : 10);
     const back = state === 'walk' ? -legSwing : -12;
-    limb(ctx, -6, hipY, back - 6, -52, back, 0, pants, 15);
-    limb(ctx, 6, hipY, fwd + 4, -52, fwd + 10, 0, shade(pants, 1.25), 15);
-    disc(ctx, back, -2, 9, dark); disc(ctx, fwd + 10, -2, 9, dark);
+    limb(ctx, -6, hipY, back - 6, -52, back, 0, SIL, 15);
+    limb(ctx, 6, hipY, fwd + 4, -52, fwd + 10, 0, SIL, 15);
+    disc(ctx, back, -2, 9, SIL); disc(ctx, fwd + 10, -2, 9, SIL);
   }
 
-  // ---- torso: tunic, dark shaded side + lit side (Route B), sash, rim light.
+  // ---- torso: silhouette tunic, accent sash, chest emblem, rim light.
   ctx.beginPath(); ctx.moveTo(-30, -118); ctx.lineTo(30, -118); ctx.lineTo(24, -44); ctx.lineTo(-24, -44); ctx.closePath();
-  ctx.fillStyle = def.color; ctx.fill();
-  ctx.beginPath(); // dark half, away from the lantern
-  if (litLocal > 0) { ctx.moveTo(-30, -118); ctx.lineTo(0, -118); ctx.lineTo(0, -44); ctx.lineTo(-24, -44); }
-  else { ctx.moveTo(0, -118); ctx.lineTo(30, -118); ctx.lineTo(24, -44); ctx.lineTo(0, -44); }
-  ctx.closePath(); ctx.fillStyle = shade(def.color, 0.55); ctx.globalAlpha = 0.55; ctx.fill(); ctx.globalAlpha = 1;
-  ctx.beginPath(); // pale warm wash on the lantern side
-  if (litLocal > 0) { ctx.moveTo(8, -118); ctx.lineTo(30, -118); ctx.lineTo(24, -44); ctx.lineTo(8, -44); }
-  else { ctx.moveTo(-30, -118); ctx.lineTo(-8, -118); ctx.lineTo(-8, -44); ctx.lineTo(-24, -44); }
-  ctx.closePath(); ctx.fillStyle = '#ffffff'; ctx.globalAlpha = 0.16; ctx.fill(); ctx.globalAlpha = 1;
+  ctx.fillStyle = SIL; ctx.fill();
   disc(ctx, 0, -92, 7, def.accent); // chest emblem
   ctx.fillStyle = def.accent; ctx.fillRect(-26, -52, 52, 12); // belt / sash
   disc(ctx, 14, -46, 7, shade(def.accent, 0.7));
   ctx.strokeStyle = def.accent; ctx.lineWidth = 3; // rim light, lantern-facing edge
   ctx.beginPath(); ctx.moveTo(litLocal > 0 ? 29 : -29, -116); ctx.lineTo(litLocal > 0 ? 23 : -23, -46); ctx.stroke();
 
-  // ---- head: skin, headband, hair. Bara: ember band + topknot. Tirta: teal band + long hair.
+  // ---- head: silhouette, headband, hair. Bara: ember band + topknot. Tirta: teal band + long hair.
   const hx = 8, hy = -146;
   if (def.id === 'tirta') {
-    ctx.fillStyle = '#12233a';
+    ctx.fillStyle = SIL;
     ctx.beginPath(); ctx.moveTo(hx - 12, hy - 8);
     ctx.quadraticCurveTo(hx - 34, hy - 40, hx - 30, hy + 6);
     ctx.quadraticCurveTo(hx - 22, hy + 34, hx - 12, hy + 30);
     ctx.quadraticCurveTo(hx - 16, hy, hx - 12, hy - 8); ctx.closePath(); ctx.fill();
     disc(ctx, hx - 18, hy - 6, 4, PALETTE.teal); // hair tie
   }
-  disc(ctx, hx, hy, 21, skin);
+  disc(ctx, hx, hy, 21, SIL);
   ctx.strokeStyle = def.id === 'bara' ? '#e63946' : PALETTE.teal; ctx.lineWidth = 7;
   ctx.beginPath(); ctx.moveTo(hx - 19, hy - 8); ctx.lineTo(hx + 19, hy - 8); ctx.stroke();
   const flut = Math.sin(now * 5 + f.x) * 4; // fluttering headband tails
   limb(ctx, hx - 18, hy - 6, hx - 32, hy - 2 + flut, hx - 40, hy + 6 + flut, def.id === 'bara' ? '#e63946' : PALETTE.teal, 5);
-  if (def.id === 'bara') { disc(ctx, hx + 2, hy - 24, 8, '#2b1a12'); disc(ctx, hx + 2, hy - 24, 3, PALETTE.gold); } // topknot + pin
-  disc(ctx, hx + 10, hy - 2, 2.6, '#14121e'); // eye + brow
-  ctx.strokeStyle = '#14121e'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(hx + 4, hy - 9); ctx.lineTo(hx + 15, hy - 7); ctx.stroke();
+  if (def.id === 'bara') { disc(ctx, hx + 2, hy - 24, 8, SIL); disc(ctx, hx + 2, hy - 24, 3, PALETTE.gold); } // topknot + pin
   ctx.strokeStyle = def.accent; ctx.lineWidth = 2.5; // rim light on the head
   ctx.beginPath(); ctx.arc(hx, hy, 21, litLocal > 0 ? -1.1 : Math.PI - 1.9, litLocal > 0 ? 1.1 : Math.PI + 0.4); ctx.stroke();
 
   // ---- arms, posed by state. Front arm = facing side.
   const shF = [16, -108], shB = [-14, -108];
-  if (state === 'attack' && f.move) drawAttackArms(ctx, f, shF, shB, skin, now);
+  if (state === 'attack' && f.move) drawAttackArms(ctx, f, shF, shB, now);
   else if (state === 'block') { // forearms crossed + translucent shield arc
-    limb(ctx, shF[0], shF[1], 34, -84, 22, -118, skin, 12);
-    limb(ctx, shB[0], shB[1], 30, -92, 14, -124, shade(skin, 0.8), 12);
-    disc(ctx, 22, -118, 8, skin); disc(ctx, 14, -124, 8, shade(skin, 0.8));
+    limb(ctx, shF[0], shF[1], 34, -84, 22, -118, SIL, 12);
+    limb(ctx, shB[0], shB[1], 30, -92, 14, -124, SIL, 12);
+    disc(ctx, 22, -118, 8, SIL); disc(ctx, 14, -124, 8, SIL);
     ctx.strokeStyle = 'rgba(127,231,220,0.75)'; ctx.lineWidth = 5;
     ctx.beginPath(); ctx.arc(34, -100, 34, -1.2, 1.2); ctx.stroke();
     ctx.fillStyle = 'rgba(127,231,220,0.12)';
     ctx.beginPath(); ctx.arc(34, -100, 34, -1.2, 1.2); ctx.closePath(); ctx.fill();
   } else if (state === 'hit') { // arms flung back
-    limb(ctx, shF[0], shF[1], -6, -128, -22, -138, skin, 12);
-    limb(ctx, shB[0], shB[1], -28, -118, -40, -104, shade(skin, 0.8), 12);
+    limb(ctx, shF[0], shF[1], -6, -128, -22, -138, SIL, 12);
+    limb(ctx, shB[0], shB[1], -28, -118, -40, -104, SIL, 12);
   } else if (state === 'win') { // one arm raised, other on hip
-    limb(ctx, shF[0], shF[1], 26, -140, 30, -172, skin, 12); disc(ctx, 30, -174, 9, skin);
-    limb(ctx, shB[0], shB[1], -4, -84, -20, -58, shade(skin, 0.8), 12); disc(ctx, -20, -56, 8, shade(skin, 0.8));
+    limb(ctx, shF[0], shF[1], 26, -140, 30, -172, SIL, 12); disc(ctx, 30, -174, 9, SIL);
+    limb(ctx, shB[0], shB[1], -4, -84, -20, -58, SIL, 12); disc(ctx, -20, -56, 8, SIL);
   } else if (state === 'jump') {
-    limb(ctx, shF[0], shF[1], 34, -96, 44, -76, skin, 12);
-    limb(ctx, shB[0], shB[1], -30, -100, -40, -78, shade(skin, 0.8), 12);
+    limb(ctx, shF[0], shF[1], 34, -96, 44, -76, SIL, 12);
+    limb(ctx, shB[0], shB[1], -30, -100, -40, -78, SIL, 12);
   } else { // idle guard (bobbing) / walk swing (arms opposite legs)
     const swing = state === 'walk' ? Math.sin(f.walkPhase || 0) * 12 : 0;
     const gb = state === 'idle' ? Math.sin(now * 3 + f.x) * 2 : 0;
-    limb(ctx, shF[0], shF[1], 30, -88 + swing, 24, -108 + gb, skin, 12); disc(ctx, 24, -108 + gb, 8, skin);
-    limb(ctx, shB[0], shB[1], -2, -86 - swing, -12, -104 + gb, shade(skin, 0.8), 12); disc(ctx, -12, -104 + gb, 8, shade(skin, 0.8));
+    limb(ctx, shF[0], shF[1], 30, -88 + swing, 24, -108 + gb, SIL, 12); disc(ctx, 24, -108 + gb, 8, SIL);
+    limb(ctx, shB[0], shB[1], -2, -86 - swing, -12, -104 + gb, SIL, 12); disc(ctx, -12, -104 + gb, 8, SIL);
   }
 
   if (def.id === 'tirta') drawSpear(ctx, f, now); // long spear, angled at rest
@@ -327,9 +341,10 @@ function drawFighter(ctx, f, now) {
   ctx.restore();
 }
 
-// Attack arms: light = lead arm extended, heavy = both arms up in an arc,
-// special = both arms thrust forward. Bara's fists glow ember when extended.
-function drawAttackArms(ctx, f, shF, shB, skin, now) {
+// Attack arms (silhouette): light = lead arm extended, heavy = both arms
+// up in an arc, special = both arms thrust forward. Bara's fists glow
+// ember when extended.
+function drawAttackArms(ctx, f, shF, shB, now) {
   const key = f.move.key, active = moveActive(f), reach = active ? 66 : 52;
   const glowAt = (x, y, r) => {
     const g = ctx.createRadialGradient(x, y, 2, x, y, r);
@@ -337,23 +352,24 @@ function drawAttackArms(ctx, f, shF, shB, skin, now) {
     ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
   };
   if (key === 'light') {
-    limb(ctx, shF[0], shF[1], 40, -104, reach, -100, skin, 13); disc(ctx, reach, -100, 10, skin);
-    limb(ctx, shB[0], shB[1], 6, -86, -8, -100, shade(skin, 0.8), 12); disc(ctx, -8, -100, 8, shade(skin, 0.8));
+    limb(ctx, shF[0], shF[1], 40, -104, reach, -100, SIL, 13); disc(ctx, reach, -100, 10, SIL);
+    limb(ctx, shB[0], shB[1], 6, -86, -8, -100, SIL, 12); disc(ctx, -8, -100, 8, SIL);
     if (f.def.id === 'bara') glowAt(reach, -100, 26);
   } else if (key === 'heavy') {
-    limb(ctx, shF[0], shF[1], 30, -138, 22, -176, skin, 13); disc(ctx, 22, -178, 10, skin);
-    limb(ctx, shB[0], shB[1], 2, -136, -12, -168, shade(skin, 0.8), 13); disc(ctx, -12, -170, 10, shade(skin, 0.8));
+    limb(ctx, shF[0], shF[1], 30, -138, 22, -176, SIL, 13); disc(ctx, 22, -178, 10, SIL);
+    limb(ctx, shB[0], shB[1], 2, -136, -12, -168, SIL, 13); disc(ctx, -12, -170, 10, SIL);
     if (f.def.id === 'bara') glowAt(22, -178, 28);
   } else { // special: both arms forward, palms out, glowing hands
-    limb(ctx, shF[0], shF[1], 44, -108, 62, -104, skin, 13);
-    limb(ctx, shB[0], shB[1], 40, -96, 58, -88, shade(skin, 0.8), 13);
-    disc(ctx, 64, -104, 9, skin); disc(ctx, 60, -88, 9, shade(skin, 0.8));
+    limb(ctx, shF[0], shF[1], 44, -108, 62, -104, SIL, 13);
+    limb(ctx, shB[0], shB[1], 40, -96, 58, -88, SIL, 13);
+    disc(ctx, 64, -104, 9, SIL); disc(ctx, 60, -88, 9, SIL);
     ctx.globalAlpha = 0.6 + 0.4 * Math.sin(now * 16);
     disc(ctx, 74, -96, 14, f.def.accent); ctx.globalAlpha = 1;
   }
 }
 
-// Tirta's spear: angled at rest, level thrust (light), low sweep (heavy).
+// Tirta's spear (silhouette): dark shaft, pale blade, teal socket —
+// angled at rest, level thrust (light), low sweep (heavy).
 function drawSpear(ctx, f, now) {
   const state = f.state || 'idle', key = f.move ? f.move.key : null;
   const head = (x, y, dx, dy) => { // spear head: pale blade + teal socket
@@ -366,56 +382,58 @@ function drawSpear(ctx, f, now) {
   };
   ctx.lineCap = 'round';
   if (state === 'attack' && key === 'light') {
-    limb(ctx, 20, -100, 90, -100, 128, -100, '#8a6a3f', 5); head(128, -100, 1, 0);
+    limb(ctx, 20, -100, 90, -100, 128, -100, SIL, 5); head(128, -100, 1, 0);
   } else if (state === 'attack' && key === 'heavy') {
-    limb(ctx, 10, -70, 80, -46, 118, -30, '#8a6a3f', 5); head(118, -30, 0.9, 0.45);
+    limb(ctx, 10, -70, 80, -46, 118, -30, SIL, 5); head(118, -30, 0.9, 0.45);
   } else if (state === 'attack' && key === 'special') {
-    limb(ctx, 20, -100, 84, -104, 112, -104, '#8a6a3f', 5); head(112, -104, 1, 0);
+    limb(ctx, 20, -100, 84, -104, 112, -104, SIL, 5); head(112, -104, 1, 0);
   } else { // at rest: butt near the hip, head up-forward, gentle sway
     const sway = Math.sin(now * 1.8 + f.x) * 3;
-    limb(ctx, 6, -40, 34, -110, 56 + sway, -168, '#8a6a3f', 5); head(56 + sway, -168, 0.45, -0.9);
-    disc(ctx, 30, -100, 7, f.def.skin); // grip hand on the shaft
+    limb(ctx, 6, -40, 34, -110, 56 + sway, -168, SIL, 5); head(56 + sway, -168, 0.45, -0.9);
+    disc(ctx, 30, -100, 7, SIL); // grip hand on the shaft
   }
 }
 
 // Lying figure for 'down' / 'ko' — a BODY, not a box (V2): two bent legs
 // with feet, a tapered torso with a sash, two sprawled arms, a head with a
-// headband and (when KO'd) circling stars. R1's version read as a flat
-// green rectangle at 300px.
+// headband and (when KO'd) circling stars. V3: the same body in silhouette
+// ink + a rim stroke along the torso's top edge + a backlight glow, so the
+// downed fighter still reads as a person at 300px, not a dark slab.
 function drawLying(ctx, f, now, s) {
   const def = f.def, dir = f.facing >= 0 ? 1 : -1;
-  const pants = shade(def.color, 0.45), skin = def.skin;
   ctx.save(); ctx.translate(f.x, f.y - 14 * s); ctx.scale(dir * s, s);
+  // Backlight glow behind the body.
+  const bg = ctx.createRadialGradient(0, -6, 8, 0, -6, 120);
+  bg.addColorStop(0, def.color); bg.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.globalAlpha = 0.28;
+  ctx.fillStyle = bg; ctx.fillRect(-120, -126, 240, 240); ctx.globalAlpha = 1;
   // Legs: bent at the knee, feet apart — two legs, not one slab.
-  limb(ctx, -12, -4, -46, -24, -74, -10, pants, 16); // top leg
-  limb(ctx, -8, 8, -38, 28, -66, 22, shade(pants, 1.25), 16); // bottom leg
-  disc(ctx, -78, -8, 9, def.dark); // feet / shoes
-  disc(ctx, -70, 24, 9, shade(def.dark, 1.3));
-  // Torso: tapered, chest high, waist low — with sash and dark side.
+  limb(ctx, -12, -4, -46, -24, -74, -10, SIL, 16); // top leg
+  limb(ctx, -8, 8, -38, 28, -66, 22, SIL, 16); // bottom leg
+  disc(ctx, -78, -8, 9, SIL); // feet / shoes
+  disc(ctx, -70, 24, 9, SIL);
+  // Torso: tapered, chest high, waist low — with sash and rim light.
   ctx.beginPath();
   ctx.moveTo(-24, -22); ctx.lineTo(38, -26); ctx.lineTo(46, 6); ctx.lineTo(-18, 10);
-  ctx.closePath(); ctx.fillStyle = def.color; ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(-24, -22); ctx.lineTo(6, -24); ctx.lineTo(8, 10); ctx.lineTo(-18, 10);
-  ctx.closePath(); ctx.fillStyle = shade(def.color, 0.55); ctx.globalAlpha = 0.5; ctx.fill(); ctx.globalAlpha = 1;
+  ctx.closePath(); ctx.fillStyle = SIL; ctx.fill();
+  ctx.strokeStyle = def.accent; ctx.lineWidth = 3; // rim on the top edge
+  ctx.beginPath(); ctx.moveTo(-22, -22); ctx.lineTo(36, -26); ctx.stroke();
   ctx.fillStyle = def.accent; ctx.fillRect(6, -24, 9, 32); // sash
   disc(ctx, 30, -14, 6, def.accent); // chest emblem, visible on the body
   // Arms: one draped across the chest, one sprawled on the floor.
-  limb(ctx, 30, -12, 8, -24, -10, -28, skin, 11);
-  disc(ctx, -12, -28, 8, skin);
-  limb(ctx, 28, 2, 4, 22, -16, 30, shade(skin, 0.8), 11);
-  disc(ctx, -18, 30, 8, shade(skin, 0.8));
-  // Head: clear of the torso, headband + closed eye + hair/topknot.
+  limb(ctx, 30, -12, 8, -24, -10, -28, SIL, 11);
+  disc(ctx, -12, -28, 8, SIL);
+  limb(ctx, 28, 2, 4, 22, -16, 30, SIL, 11);
+  disc(ctx, -18, 30, 8, SIL);
+  // Head: clear of the torso, headband + topknot.
   if (def.id === 'tirta') { // long hair pooled on the floor behind the head
-    ctx.fillStyle = '#12233a';
+    ctx.fillStyle = SIL;
     ctx.beginPath(); ctx.ellipse(78, 2, 16, 9, 0.4, 0, Math.PI * 2); ctx.fill();
   }
-  disc(ctx, 60, -6, 20, skin);
+  disc(ctx, 60, -6, 20, SIL);
   ctx.strokeStyle = def.id === 'bara' ? '#e63946' : PALETTE.teal; ctx.lineWidth = 6;
   ctx.beginPath(); ctx.moveTo(44, -14); ctx.lineTo(74, -14); ctx.stroke();
-  if (def.id === 'bara') { disc(ctx, 62, -28, 7, '#2b1a12'); disc(ctx, 62, -28, 3, PALETTE.gold); }
-  ctx.strokeStyle = '#14121e'; ctx.lineWidth = 2; // closed eye
-  ctx.beginPath(); ctx.moveTo(58, -8); ctx.lineTo(66, -8); ctx.stroke();
+  if (def.id === 'bara') { disc(ctx, 62, -28, 7, SIL); disc(ctx, 62, -28, 3, PALETTE.gold); }
   if (f.state === 'ko') for (let i = 0; i < 3; i++) { // circling stars
     const a = now * 3 + (i * Math.PI * 2) / 3;
     drawStar(ctx, 60 + Math.cos(a) * 32, -20 + Math.sin(a) * 16, 7, PALETTE.gold);
@@ -486,120 +504,50 @@ function drawFloats(ctx, floats) {
   }
   ctx.globalAlpha = 1;
 }
-// ------------------------------------------------------------------- cover
-// V2 poster cover: two separated full-body silhouettes, speed lines, one
-// giant impact banner. Drawn ONLY for ?shot=cover (world.coverShot).
-// A silhouette is a near-black body + fighter-coloured rim light +
-// headband, so the two figures read as two people at 300px with zero
-// detail noise. All geometry is fixed (deterministic); sway uses `now`,
-// fixed at 7.5 in shot mode.
-function drawCoverScene(ctx, world, now) {
-  const fighters = world.fighters || [];
-  if (fighters.length < 2) return;
-  const [f1, f2] = fighters;
-  const IX = 640, IY = 380; // impact point, dead centre
-  // Ground shadows under the silhouette positions (drawShadows is
-  // skipped in cover mode because the live fighters are not drawn).
-  ctx.globalAlpha = 0.42; ctx.fillStyle = '#0a0c1e';
-  ctx.beginPath(); ctx.ellipse(440, 612, 90, 12, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(840, 612, 90, 12, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.globalAlpha = 1;
-  // Speed lines radiating from the impact point (behind the figures).
-  ctx.save();
-  ctx.lineCap = 'round';
-  for (let i = 0; i < 18; i++) {
-    const a = (i / 18) * Math.PI * 2 + 0.13;
-    const len = 120 + ((i * 53) % 140);
-    const r0 = 150, r1 = r0 + len;
-    ctx.strokeStyle = i % 3 === 0 ? 'rgba(255,197,61,0.75)' : 'rgba(255,243,214,0.5)';
+// ------------------------------------------------------------ impact frame
+// V3 — the cinematic impact frame, drawn from world.impactFx (set by
+// world.js on every clean hit / perfect block / KO). Speed lines radiate
+// from the REAL impact point; the burst + star + onomatopoeia sit over the
+// gap the hit opened. The word names the move (BRAK! light, DUAR! heavy,
+// KRAK! special, KLANG! perfect block) — typography that PROVES a hit
+// landed on a body, never typography instead of one. The text is pinned
+// near the impact point (y 300..440), clear of the big-float band
+// (PERFECT! lives at y<=250) and of the K.O.! banner (y~250).
+function drawImpactLines(ctx, fx) {
+  const age = clamp((fx.t || 0) / (fx.life || 1), 0, 1);
+  const alpha = 1 - age;
+  ctx.save(); ctx.lineCap = 'round';
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + 0.2;
+    const len = 100 + ((i * 61) % 150);
+    const r0 = 90, r1 = r0 + len;
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(255,197,61,' + (0.8 * alpha).toFixed(3) + ')' : 'rgba(255,243,214,' + (0.55 * alpha).toFixed(3) + ')';
     ctx.lineWidth = i % 3 === 0 ? 5 : 3;
     ctx.beginPath();
-    ctx.moveTo(IX + Math.cos(a) * r0, IY + Math.sin(a) * r0 * 0.72);
-    ctx.lineTo(IX + Math.cos(a) * r1, IY + Math.sin(a) * r1 * 0.72);
+    ctx.moveTo(fx.x + Math.cos(a) * r0, fx.y + Math.sin(a) * r0 * 0.72);
+    ctx.lineTo(fx.x + Math.cos(a) * r1, fx.y + Math.sin(a) * r1 * 0.72);
     ctx.stroke();
   }
   ctx.restore();
-  // Impact burst: gold glow + star at the centre.
-  const g = ctx.createRadialGradient(IX, IY, 8, IX, IY, 210);
-  g.addColorStop(0, 'rgba(255,214,90,0.85)');
-  g.addColorStop(0.45, 'rgba(255,122,26,0.4)');
-  g.addColorStop(1, 'rgba(255,122,26,0)');
-  ctx.fillStyle = g; ctx.fillRect(IX - 210, IY - 210, 420, 420);
-  drawStar(ctx, IX, IY, 46, '#ffe9a8');
-  drawStar(ctx, IX, IY, 26, '#ffffff');
-  // The two silhouettes, lunging at each other across a clear gap.
-  drawSilhouette(ctx, f1, 440, 1, now);
-  drawSilhouette(ctx, f2, 840, -1, now);
-  // One giant impact banner.
-  text(ctx, 'BRAK!', IX, 232, 'bold 150px Arial, sans-serif', PALETTE.gold, 'center', 14);
-  text(ctx, 'BARA  VS  TIRTA', IX, 330, 'bold 30px Arial, sans-serif', PALETTE.cream, 'center', 6);
 }
-
-// One full-body silhouette: near-black body, fighter-coloured rim light
-// on the centre-facing edge, headband + weapon silhouette. Posed
-// mid-lunge toward the centre; the two figures never touch.
-function drawSilhouette(ctx, f, x, dir, now) {
-  const def = f.def;
-  const s = (def.height || 200) / 200;
-  const SIL = '#0b0e1f', RIM = def.color;
-  ctx.save();
-  ctx.translate(x, VIEW.ground);
-  ctx.scale(dir * s, s);
-  const lean = def.id === 'bara' ? 0.14 : -0.1;
-  ctx.rotate(lean);
-  const hipY = -102;
-  // Legs: front leg lunging forward, rear leg trailing.
-  if (def.id === 'bara') {
-    limb(ctx, -6, hipY, -40, -30, -58, 0, SIL, 17); // rear leg
-    limb(ctx, 6, hipY, 34, -46, 58, -2, SIL, 17); // lunging front leg
-    disc(ctx, -58, 0, 9, SIL); disc(ctx, 58, -2, 9, SIL);
-  } else {
-    limb(ctx, -6, hipY, -34, -40, -52, -4, SIL, 17);
-    limb(ctx, 6, hipY, 30, -52, 52, -6, SIL, 17);
-    disc(ctx, -52, -4, 9, SIL); disc(ctx, 52, -6, 9, SIL);
-  }
-  // Torso: tapered silhouette.
-  ctx.beginPath();
-  ctx.moveTo(-30, -118); ctx.lineTo(30, -118); ctx.lineTo(24, -44); ctx.lineTo(-24, -44);
-  ctx.closePath(); ctx.fillStyle = SIL; ctx.fill();
-  // Rim light on the centre-facing edge (local +x maps toward the centre
-  // for both figures: Bara faces right, Tirta faces left).
-  ctx.strokeStyle = RIM; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(29, -116); ctx.lineTo(23, -46); ctx.stroke();
-  // Head + headband.
-  const hx = 8, hy = -146;
-  if (def.id === 'tirta') {
-    ctx.fillStyle = SIL;
-    ctx.beginPath(); ctx.moveTo(hx - 12, hy - 8);
-    ctx.quadraticCurveTo(hx - 34, hy - 40, hx - 30, hy + 6);
-    ctx.quadraticCurveTo(hx - 22, hy + 34, hx - 12, hy + 30);
-    ctx.quadraticCurveTo(hx - 16, hy, hx - 12, hy - 8); ctx.closePath(); ctx.fill();
-  }
-  disc(ctx, hx, hy, 21, SIL);
-  ctx.strokeStyle = def.id === 'bara' ? '#e63946' : PALETTE.teal; ctx.lineWidth = 7;
-  ctx.beginPath(); ctx.moveTo(hx - 19, hy - 8); ctx.lineTo(hx + 19, hy - 8); ctx.stroke();
-  const flut = Math.sin(now * 5 + x) * 4; // fluttering headband tails
-  limb(ctx, hx - 18, hy - 6, hx - 32, hy - 2 + flut, hx - 40, hy + 6 + flut, def.id === 'bara' ? '#e63946' : PALETTE.teal, 5);
-  if (def.id === 'bara') { disc(ctx, hx + 2, hy - 24, 8, '#2b1a12'); disc(ctx, hx + 2, hy - 24, 3, PALETTE.gold); }
-  // Arms + weapon, mid-strike toward the centre.
-  if (def.id === 'bara') {
-    // Front fist extended toward the impact point, glowing ember.
-    limb(ctx, 16, -108, 44, -104, 66, -100, SIL, 13);
-    disc(ctx, 66, -100, 10, SIL);
-    const gg = ctx.createRadialGradient(66, -100, 2, 66, -100, 30);
-    gg.addColorStop(0, 'rgba(255,150,40,0.9)'); gg.addColorStop(1, 'rgba(255,150,40,0)');
-    ctx.fillStyle = gg; ctx.fillRect(36, -130, 60, 60);
-    limb(ctx, -14, -108, 0, -86, -10, -100, SIL, 12); // rear arm guarding
-  } else {
-    // Spear levelled at the impact point.
-    limb(ctx, 16, -108, 44, -102, 62, -98, SIL, 12);
-    limb(ctx, -14, -108, 2, -88, -8, -100, SIL, 12);
-    ctx.strokeStyle = SIL; ctx.lineWidth = 6; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(10, -60); ctx.lineTo(150, -96); ctx.stroke();
-    ctx.fillStyle = '#dfe9f5';
-    ctx.beginPath(); ctx.moveTo(176, -101); ctx.lineTo(148, -110); ctx.lineTo(148, -92); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = RIM; ctx.lineWidth = 3; // teal rim on the spear tip
-    ctx.beginPath(); ctx.moveTo(150, -96); ctx.lineTo(176, -101); ctx.stroke();
+function drawImpactBurst(ctx, fx) {
+  const age = clamp((fx.t || 0) / (fx.life || 1), 0, 1);
+  const alpha = 1 - age;
+  const g = ctx.createRadialGradient(fx.x, fx.y, 8, fx.x, fx.y, 170);
+  g.addColorStop(0, 'rgba(255,214,90,' + (0.85 * alpha).toFixed(3) + ')');
+  g.addColorStop(0.45, 'rgba(255,122,26,' + (0.4 * alpha).toFixed(3) + ')');
+  g.addColorStop(1, 'rgba(255,122,26,0)');
+  ctx.fillStyle = g; ctx.fillRect(fx.x - 170, fx.y - 170, 340, 340);
+  ctx.save(); ctx.globalAlpha = alpha;
+  drawStar(ctx, fx.x, fx.y, 34, '#ffe9a8');
+  drawStar(ctx, fx.x, fx.y, 20, '#ffffff');
+  // The KO echo carries lines + burst only: the K.O.! banner already owns
+  // the words in the win shot, and a third text layer (DUAR! + winner
+  // line) stacked in the first 300px check.
+  if (fx.kind !== 'ko') {
+    const tx = clamp(fx.x, 220, 1060);
+    const ty = clamp(fx.y - 110, 300, 440);
+    text(ctx, fx.text, tx, ty, 'bold 84px Arial, sans-serif', fx.color || PALETTE.gold, 'center', 12);
   }
   ctx.restore();
 }
@@ -695,7 +643,7 @@ function drawBanner(ctx, world, now) {
     text(ctx, '2 PEMAIN  ·  3 RONDE  ·  60 DETIK', 640, 340, 'bold 26px Arial, sans-serif', PALETTE.cream, 'center', 5);
     if (blink) text(ctx, 'TEKAN ENTER UNTUK BERTARUNG', 640, 420, 'bold 26px Arial, sans-serif', PALETTE.cream, 'center', 6);
     text(ctx, 'P1: A/D gerak  ·  W lompat  ·  S blok  ·  F/G/H serang', 640, 500, 'bold 20px Arial, sans-serif', PALETTE.cream, 'center', 4);
-    text(ctx, 'P2: ←/→ gerak  ·  ↑ lompat  ·  ↓ blok  ·  , . / serang', 640, 532, 'bold 20px Arial, sans-serif', PALETTE.cream, 'center', 4);
+    text(ctx, 'P2: ←/→ gerak  ·  ↑ lompat  ·  ↓ blok  ·  , . / serang', 640, 532, 'bold 26px Arial, sans-serif', PALETTE.cream, 'center', 4);
     text(ctx, 'MODE DEMO: AI vs AI', 640, 600, 'bold 20px Arial, sans-serif', PALETTE.teal, 'center', 4);
     return;
   }
