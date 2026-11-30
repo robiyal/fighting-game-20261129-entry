@@ -98,26 +98,62 @@ export function stageShot(name, world) {
   world.reset();
   world.startMatch();
   if (name === 'cover') {
-    // V3-fix — long-range spear hit: TIRTA's light, gap>=70 (the best
-    // the engine can give), tiered down to any clean hit. Settle 8.
+    // PAKET R3 — cover = MOMEN COMEBACK (bukan pukulan pertama, bukan
+    // long-range): kedua petarung BURNING, HP rendah, pukulan bersih
+    // dibekukan di hitstop. Probe seed 1: hanya 3 light hit dengan kedua
+    // petarung burning di seluruh match — f=1072 (ronde 1, BARA, HP
+    // [7,24], gap 41,7, mid 572,6) adalah yang pertama; f=3183/3211
+    // (ronde 3) jatuh di dekat shot play. Cover mengambil yang PERTAMA
+    // supaya cover (ronde 1) dan play (ronde 3) adalah momen yang
+    // berbeda. Tiered: kedua burning -> satu burning + HP rendah ->
+    // kelas play -> cover long-range lama -> pukulan bersih pertama.
+    // Settle 8 (sama seperti V3-fix): gap ~+6 dari knockback.
     let matched = false;
-    const coverHit = (minGap) => (w, f, hit) => {
+    const bothBurn = (w, f, hit) => {
       if (!hit || w.phase !== 'fight' || f <= 60) return false;
+      if (!w.fighters.every((x) => x.isComeback())) return false;
       const info = hitInfo(w);
-      const ok = !!info && info.attacker.def.id === 'tirta' && info.moveKey === 'light' && info.gap >= minGap;
+      const ok = !!info && info.moveKey === 'light' && info.gap >= 35 &&
+        info.mid >= 480 && info.mid <= 800;
       if (ok) matched = true;
       return ok;
     };
-    runUntil(world, coverHit(70), 60 * 30);
-    if (!matched) runUntil(world, coverHit(55), 60 * 15);
+    runUntil(world, bothBurn, 60 * 200);
     if (!matched) {
       runUntil(world, (w, f, hit) => {
-        const ok = hit && w.phase === 'fight' && f > 60;
+        if (!hit || w.phase !== 'fight' || f <= 60) return false;
+        if (!w.fighters.some((x) => x.isComeback())) return false;
+        if (Math.max(w.fighters[0].hp, w.fighters[1].hp) > 40) return false;
+        const info = hitInfo(w);
+        const ok = !!info && info.moveKey === 'light' && info.gap >= 35 &&
+          info.mid >= 480 && info.mid <= 800;
         if (ok) matched = true;
         return ok;
-      }, 60 * 15);
+      }, 60 * 120);
     }
-    if (!matched) { // last resort: a fresh match, first clean hit (V3)
+    if (!matched) { // kelas play: satu burning, gap terlihat, tengah
+      runUntil(world, (w, f, hit) => {
+        if (!hit || w.phase !== 'fight') return false;
+        if (Math.min(w.fighters[0].hp, w.fighters[1].hp) >= COMEBACK_HP) return false;
+        const info = hitInfo(w);
+        const ok = !!info && info.moveKey === 'light' && info.gap >= 50 &&
+          info.mid >= 520 && info.mid <= 760;
+        if (ok) matched = true;
+        return ok;
+      }, 60 * 120);
+    }
+    if (!matched) { // cover long-range V3-fix (TIRTA light, gap>=70)
+      const coverHit = (minGap) => (w, f, hit) => {
+        if (!hit || w.phase !== 'fight' || f <= 60) return false;
+        const info = hitInfo(w);
+        const ok = !!info && info.attacker.def.id === 'tirta' && info.moveKey === 'light' && info.gap >= minGap;
+        if (ok) matched = true;
+        return ok;
+      };
+      runUntil(world, coverHit(70), 60 * 30);
+      if (!matched) runUntil(world, coverHit(55), 60 * 15);
+    }
+    if (!matched) { // last resort: pukulan bersih pertama (V3)
       world.reset();
       world.startMatch();
       runUntil(world, (w, f, hit) => hit && w.phase === 'fight' && f > 60, 60 * 30);
