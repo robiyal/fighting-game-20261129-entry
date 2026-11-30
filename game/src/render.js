@@ -72,7 +72,13 @@ export function draw(ctx, world, now) {
   drawProjectiles(ctx, world.projectiles || [], now);
   drawParticles(ctx, world.particles || []);
   if (world.impactFx) drawImpactBurst(ctx, world.impactFx);
-  drawFloats(ctx, world.floats || []);
+  // PAKET R3: big callouts ("SEMANGAT MEMBARA") are suppressed while an
+  // impact frame is live — the impact word owns the text band (BRAK! at
+  // y~300), and the big float spawns at y~265, so the two stack into one
+  // text block (found in the comeback cover, pass 1). The comeback is
+  // still proven without it: burning aura behind both bodies + MEMBARA!
+  // on both meters + near-empty HP bars. Small damage floats still draw.
+  drawFloats(ctx, world.floats || [], world.impactFx);
   ctx.restore();
   // HUD + banners are never shaken, so they stay readable at 300px.
   if (world.phase !== 'title') drawHud(ctx, world, now);
@@ -394,9 +400,35 @@ function drawAttackArms(ctx, f, shF, shB, now) {
 // scale); lean/bob shift them by a few px, far less than the burst.
 function drawSpear(ctx, f, now, world) {
   const state = f.state || 'idle', key = f.move ? f.move.key : null;
+  const dir = f.facing >= 0 ? 1 : -1;
+  // Lit side in local coords (same formula as drawFighter): the giant
+  // lantern is top-right, so the rim sits on the lantern-facing edge.
+  const litLocal = (LANTERN_X > f.x ? 1 : -1) * dir;
+  // PAKET R3 — gold rim on the lantern side of the shaft: the dark shaft
+  // vanishes at 300px (dark ink on dark night), but a warm 2.5px gold
+  // line reads as the weapon's line. Same rim language as the torso/head.
+  const shaftRim = (x1, y1, x2, y2) => {
+    const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+    let nx = -dy / len, ny = dx / len; // one perpendicular
+    if (nx * litLocal < 0) { nx = -nx; ny = -ny; } // face the lantern
+    if (nx === 0 && ny > 0) ny = -ny; // horizontal shaft: rim on top
+    const ox = nx * 5, oy = ny * 5;
+    ctx.strokeStyle = PALETTE.gold; ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(x1 + dx * 0.12 + ox, y1 + dy * 0.12 + oy);
+    ctx.lineTo(x1 + dx * 0.88 + ox, y1 + dy * 0.88 + oy);
+    ctx.stroke();
+  };
+  // PAKET R3 — second sparkle at 70% along the shaft: two bright points
+  // (mid glint + tip glint) read as a LONG weapon at 300px.
+  const midGlint = (x1, y1, x2, y2) => {
+    const gx = x1 + (x2 - x1) * 0.7, gy = y1 + (y2 - y1) * 0.7;
+    ctx.globalAlpha = 0.3; disc(ctx, gx, gy, 8, '#ffffff'); ctx.globalAlpha = 1;
+    drawStar(ctx, gx, gy, 5, '#ffffff');
+  };
   const head = (x, y, dx, dy) => { // spear head: near-white blade + teal socket
     ctx.fillStyle = '#f4faff';
-    ctx.beginPath(); ctx.moveTo(x + dx * 44, y + dy * 44);
+    ctx.beginPath(); ctx.moveTo(x + dx * 52, y + dy * 52);
     ctx.lineTo(x - dy * 12, y + dx * 12); ctx.lineTo(x + dy * 12, y - dx * 12); ctx.closePath(); ctx.fill();
     ctx.fillStyle = PALETTE.teal;
     ctx.beginPath(); ctx.moveTo(x + dx * 14, y + dy * 14);
@@ -416,16 +448,18 @@ function drawSpear(ctx, f, now, world) {
     }
     const len = Math.hypot(tipX - 20, tipY + 100) || 1;
     limb(ctx, 20, -100, (20 + tipX) / 2, (-100 + tipY) / 2, tipX, tipY, SIL, 12);
+    shaftRim(20, -100, tipX, tipY);
     head(tipX, tipY, (tipX - 20) / len, (tipY + 100) / len);
+    midGlint(20, -100, tipX, tipY);
     ctx.globalAlpha = 0.35; disc(ctx, tipX + ((tipX - 20) / len) * 36, tipY + ((tipY + 100) / len) * 36, 16, '#ffffff'); ctx.globalAlpha = 1;
     drawStar(ctx, tipX + ((tipX - 20) / len) * 36, tipY + ((tipY + 100) / len) * 36, 10, '#ffffff');
   } else if (state === 'attack' && key === 'heavy') {
-    limb(ctx, 10, -70, 80, -46, 118, -30, SIL, 12); head(118, -30, 0.9, 0.45);
+    limb(ctx, 10, -70, 80, -46, 118, -30, SIL, 12); shaftRim(10, -70, 118, -30); head(118, -30, 0.9, 0.45); midGlint(10, -70, 118, -30);
   } else if (state === 'attack' && key === 'special') {
-    limb(ctx, 20, -100, 84, -104, 112, -104, SIL, 12); head(112, -104, 1, 0);
+    limb(ctx, 20, -100, 84, -104, 112, -104, SIL, 12); shaftRim(20, -100, 112, -104); head(112, -104, 1, 0); midGlint(20, -100, 112, -104);
   } else { // at rest: butt near the hip, head up-forward, gentle sway
     const sway = Math.sin(now * 1.8 + f.x) * 3;
-    limb(ctx, 6, -40, 34, -110, 56 + sway, -168, SIL, 12); head(56 + sway, -168, 0.45, -0.9);
+    limb(ctx, 6, -40, 34, -110, 56 + sway, -168, SIL, 12); shaftRim(6, -40, 56 + sway, -168); head(56 + sway, -168, 0.45, -0.9); midGlint(6, -40, 56 + sway, -168);
     disc(ctx, 30, -100, 7, SIL); // grip hand on the shaft
   }
 }
@@ -519,8 +553,9 @@ function drawParticles(ctx, particles) {
   }
   ctx.restore();
 }
-function drawFloats(ctx, floats) {
+function drawFloats(ctx, floats, impactFx) {
   for (const fl of floats) {
+    if (fl.big && impactFx) continue; // impact word owns the text band
     const age = clamp((fl.t || 0) / (fl.life || 1), 0, 1);
     ctx.globalAlpha = 1 - age;
     if (fl.big) {
