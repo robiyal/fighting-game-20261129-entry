@@ -7,6 +7,10 @@
 // keeps the KO blow's impact echo. Mechanics are UNCHANGED from V2, so
 // the 5-seed table must match BUILD-REPORT-V2.md exactly (TIRTA, BARA,
 // BARA, TIRTA, BARA) — any difference means a world.js edit broke combat.
+// V3-fix (30 Nov): the staged-shot checks now assert the parent's fixes
+// — cover = TIRTA light (BRAK!) at a long-range gap (>=70 at the photo,
+// after the 8-frame settle), play = a burning LIGHT hit at the CENTRE
+// (mid 440..840) with a visible gap (>=50 at the photo).
 import { createWorld } from './game/src/world.js';
 import { createAI, aiVersus } from './game/src/ai.js';
 import { stageShot } from './game/src/shots.js';
@@ -77,14 +81,21 @@ for (const name of ['cover', 'play', 'win', 'ko']) {
   const fx = world.impactFx;
   console.log(`${name}: phase=${world.phase} ret=${JSON.stringify(ret)} ` +
     `hp=[${f1.hp},${f2.hp}] meter=[${Math.round(f1.meter)},${Math.round(f2.meter)}] ` +
-    `x=[${Math.round(f1.x)},${Math.round(f2.x)}] gap=${gap.toFixed(1)} ` +
+    `x=[${Math.round(f1.x)},${Math.round(f2.x)}] gap=${gap.toFixed(1)} mid=${((f1.x + f2.x) / 2).toFixed(1)} ` +
     `burning=[${burning}] states=[${f1.state},${f2.state}] ` +
     `impactFx=${fx ? fx.text + ' @(' + Math.round(fx.x) + ',' + Math.round(fx.y) + ') ' + fx.kind : 'NONE'}`);
   if (name === 'cover') check(world.phase === 'fight', 'cover stays in fight phase');
   if (name === 'cover') check(!!fx && ['BRAK!', 'DUAR!', 'KRAK!', 'PERFECT!'].includes(fx.text), 'cover freezes on a live impact frame');
+  if (name === 'cover') check(!!fx && fx.text === 'BRAK!', 'cover impact is a TIRTA light (BRAK!)');
+  if (name === 'cover') check(f2.state === 'attack' && f1.state === 'hit', 'cover: Tirta extended, Bara reeling');
+  if (name === 'cover') check(gap >= 70, `cover gap is long-range (>=70, got ${gap.toFixed(1)})`);
+  if (name === 'cover') check((f1.x + f2.x) / 2 >= 440 && (f1.x + f2.x) / 2 <= 840, 'cover midpoint near centre');
   if (name === 'play') check(world.phase === 'fight', 'play stays in fight phase');
   if (name === 'play') check(burning.length >= 1, 'play shows a burning fighter');
   if (name === 'play') check(!!fx, 'play freezes on a live impact frame');
+  if (name === 'play') check(gap >= 50, `play gap is visible (>=50, got ${gap.toFixed(1)})`);
+  if (name === 'play') check((f1.x + f2.x) / 2 >= 500 && (f1.x + f2.x) / 2 <= 780, 'play midpoint at centre');
+  if (name === 'play') check(f1.state === 'attack' || f2.state === 'attack', 'play: attacker extended');
   if (name === 'win') check(world.phase === 'roundEnd', 'win reaches roundEnd');
   if (name === 'win') check(!!fx && fx.kind === 'ko', 'win keeps the KO impact echo');
   if (name === 'ko') check(world.phase === 'matchEnd', 'ko reaches matchEnd');
