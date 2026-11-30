@@ -14,6 +14,25 @@
 // idea one round later, with a fighter BURNING. The win shot keeps the
 // KO blow's impact echo behind the K.O.! banner (world.js refreshes
 // impactFx with a 1.2s life on a KO).
+//
+// V3-fix (30 Nov, parent's 4 defects): the cover is now a LONG-RANGE
+// spear hit and the play shot is a CENTRED burning exchange.
+// - Cover: TIRTA's light (range 150) is the only move that connects from
+//   far. Probe (seed 1, whole match): the ceiling for a connecting TIRTA
+//   light is a hurtbox gap of 77.1px (frame 720) — centres ~185px apart,
+//   the spear visibly spanning the whole gap. The search is tiered:
+//   gap>=70, then >=55, then any clean hit (never a static poster).
+// - Play: the V3 search hit the round-1 KO 62 frames in and fell back to
+//   a plain mid-fight hit at the right edge. The search now spans round
+//   boundaries (a KO blow sets phase='roundEnd' in the same step, so
+//   phase==='fight' excludes it) and demands a LIGHT hit (no launch,
+//   poses hold) with a fighter BURNING, a visible gap, and a centred
+//   midpoint — tiered, with the old fallback only as a last resort.
+// - Both shots settle 8 frames after the hit (3 hitstop + 5 live): the
+//   knockback opens the gap ~6px more (cover gap ~83 at the photo) while
+//   the impact frame is still ~73% strong and both poses are still live
+//   (attacker t<24, defender hitstun t<12). Settle 2 kept the gap at the
+//   hit value; settle 12 would weaken the impact to ~64% for +5px more.
 import { STEP, COMEBACK_HP } from './config.js';
 import { createAI, aiVersus } from './ai.js';
 
@@ -48,35 +67,91 @@ function settle(world, frames) {
   }
 }
 
+// Hurtbox-edge to hurtbox-edge gap between the two fighters.
+function hurtGap(world) {
+  const [a, b] = world.fighters.map((f) => f.hurtBox());
+  return a.x <= b.x ? b.x - (a.x + a.w) : a.x - (b.x + b.w);
+}
+
+// Identify the hit that landed THIS frame: the attacker in 'attack' with
+// hasHit, inside (or one frame past) its active window. Returns
+// { attacker, moveKey, gap, mid } or null. The gap is the hurtbox gap;
+// mid is the fighters' midpoint. The one-frame-past bound catches a hit
+// that landed on the last active frame (t has already advanced by then).
+function hitInfo(world) {
+  const [f1, f2] = world.fighters;
+  const gap = hurtGap(world);
+  const mid = (f1.x + f2.x) / 2;
+  for (const att of [f1, f2]) {
+    if (att.state === 'attack' && att.move && att.hasHit) {
+      const m = att.move;
+      if (att.t >= m.startup && att.t <= m.startup + m.active) {
+        return { attacker: att, moveKey: m.key, gap, mid };
+      }
+    }
+  }
+  return null;
+}
+
 // Set `world` to the named scene and return the phase to draw.
 export function stageShot(name, world) {
   world.reset();
   world.startMatch();
   if (name === 'cover') {
-    // V3 impact cover: a real fight played forward to the first clean
-    // hit, frozen 2 frames in — still inside the hitstop freeze, so the
-    // impact frame (speed lines + burst + onomatopoeia) is at full
-    // strength and the strike pose + recoil are exactly as played.
-    runUntil(world, (w, f, hit) => hit && f > 60, 60 * 30);
-    settle(world, 2);
+    // V3-fix — long-range spear hit: TIRTA's light, gap>=70 (the best
+    // the engine can give), tiered down to any clean hit. Settle 8.
+    let matched = false;
+    const coverHit = (minGap) => (w, f, hit) => {
+      if (!hit || w.phase !== 'fight' || f <= 60) return false;
+      const info = hitInfo(w);
+      const ok = !!info && info.attacker.def.id === 'tirta' && info.moveKey === 'light' && info.gap >= minGap;
+      if (ok) matched = true;
+      return ok;
+    };
+    runUntil(world, coverHit(70), 60 * 30);
+    if (!matched) runUntil(world, coverHit(55), 60 * 15);
+    if (!matched) {
+      runUntil(world, (w, f, hit) => {
+        const ok = hit && w.phase === 'fight' && f > 60;
+        if (ok) matched = true;
+        return ok;
+      }, 60 * 15);
+    }
+    if (!matched) { // last resort: a fresh match, first clean hit (V3)
+      world.reset();
+      world.startMatch();
+      runUntil(world, (w, f, hit) => hit && w.phase === 'fight' && f > 60, 60 * 30);
+    }
+    settle(world, 8);
     return { phase: 'fight' };
   }
   if (name === 'play') {
-    // A late-round exchange with a fighter BURNING (V2): run until a
-    // fighter drops under COMEBACK_HP and a hit lands, so the shot shows
-    // the flame aura + MEMBARA! meter + low health bar — frozen 2 frames
-    // after the hit, inside the hitstop, with the impact frame live.
-    // If the round ends first, fall back to a plain mid-fight moment
-    // (never a roundEnd shot).
+    // V3-fix — a late-round exchange with a fighter BURNING (V2), at the
+    // CENTRE of the frame with a visible gap. The search spans round
+    // boundaries (the V3 search died at the round-1 KO and fell back to
+    // a plain hit at the right edge); a KO blow is excluded by the
+    // phase==='fight' check. Light only — no launch, poses hold.
     runUntil(world, (w, f) => f > 60 * 18, 60 * 25);
-    runUntil(world, (w, f, hit) => hit && Math.min(w.fighters[0].hp, w.fighters[1].hp) < COMEBACK_HP, 60 * 50);
-    if (world.phase !== 'fight') {
+    let matched = false;
+    const playHit = (minGap, midLo, midHi) => (w, f, hit) => {
+      if (!hit || w.phase !== 'fight') return false;
+      if (Math.min(w.fighters[0].hp, w.fighters[1].hp) >= COMEBACK_HP) return false;
+      const info = hitInfo(w);
+      const ok = !!info && info.moveKey === 'light' && info.gap >= minGap &&
+        info.mid >= midLo && info.mid <= midHi;
+      if (ok) matched = true;
+      return ok;
+    };
+    runUntil(world, playHit(50, 520, 760), 60 * 120);
+    if (!matched) runUntil(world, playHit(40, 360, 920), 60 * 60);
+    if (!matched) runUntil(world, playHit(0, 0, 1280), 60 * 60);
+    if (!matched) { // last resort: the old V3 fallback, plain mid-fight hit
       world.reset();
       world.startMatch();
       runUntil(world, (w, f) => f > 60 * 12, 60 * 20);
-      runUntil(world, (w, f, hit) => hit, 60 * 30);
+      runUntil(world, (w, f, hit) => hit && w.phase === 'fight', 60 * 30);
     }
-    settle(world, 2);
+    settle(world, 8);
     return { phase: 'fight' };
   }
   if (name === 'win') {
