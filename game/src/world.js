@@ -377,14 +377,17 @@ export function createWorld(seed) {
       // V3 impact frame: speed lines + burst + one onomatopoeia word at
       // the real impact point. The word names the move — BRAK! light,
       // DUAR! heavy, KRAK! special, PERFECT! (white) for a perfect block.
-      // One big callout at a time: a stale big float (PERFECT! /
-      // SEMANGAT MEMBARA from seconds ago) is cleared first, or it stacks
-      // on the impact word the way it did in the first 300px check.
+      // V3-fix2: one callout at a time — clear EVERY stale float before
+      // the new impact word, not just the big ones: a previous hit's
+      // small damage number ("-20", life 0.9s) survived the old filter
+      // and ghosted over the "K!" of BRAK! in the cover shot. Every
+      // float alive here is older than this impact by definition; the
+      // current hit's own "-N" is added AFTER this point, so it stays.
       // Hitstop freezes the pose, so a staged shot taken now IS the
       // impact frame.
-      this.floats = this.floats.filter((fl) => !fl.big);
+      this.floats = [];
       const ono = perfect ? 'PERFECT!' : move.key === 'heavy' ? 'DUAR!' : move.key === 'special' ? 'KRAK!' : 'BRAK!';
-      this.impactFx = { x: ix, y: iy, text: ono, t: 0, life: 0.55, kind: perfect ? 'perfect' : 'hit', color: perfect ? '#ffffff' : '#ffc53d' };
+      this.impactFx = { x: ix, y: iy, text: ono, t: 0, life: 0.55, kind: perfect ? 'perfect' : 'hit', color: perfect ? '#ffffff' : '#ffc53d', owner: A };
 
       if (res.blocked) {
         // Half spirit on a blocked swing; a perfect block is free.
@@ -439,9 +442,11 @@ export function createWorld(seed) {
         const sparkColor = p.owner === this.fighters[0] ? '#ff7a1a' : '#2ec4b6';
         this.spawnBurst(p.x, p.y, sparkColor, 10, 260);
         this.hitstop = p.move.hitstop || 0;
-        // V3: one big callout at a time — clear a stale big float first.
-        this.floats = this.floats.filter((fl) => !fl.big);
-        this.impactFx = { x: p.x, y: p.y, text: 'DUAR!', t: 0, life: 0.55, kind: 'hit', color: '#ffc53d' };
+        // V3-fix2: same as resolveAttack — clear every stale float so an
+        // old damage number cannot ghost over the new impact word; the
+        // current hit's own "-N" is added after this point and stays.
+        this.floats = [];
+        this.impactFx = { x: p.x, y: p.y, text: 'DUAR!', t: 0, life: 0.55, kind: 'hit', color: '#ffc53d', owner: p.owner };
         this.shake = res.ko ? 1 : 0.35;
         if (res.blocked) {
           p.owner.meter = Math.min(MAX_METER, Math.max(0, p.owner.meter + (p.move.meter || 0) / 2));
@@ -503,7 +508,7 @@ export function createWorld(seed) {
         // owns the words; a DUAR! text stacked on the winner line in the
         // first 300px check).
         if (ko) {
-          this.impactFx = { x: loser.x, y: loser.y - loser.def.height * 0.55, text: 'DUAR!', t: 0, life: 1.2, kind: 'ko', color: '#ffc53d' };
+          this.impactFx = { x: loser.x, y: loser.y - loser.def.height * 0.55, text: 'DUAR!', t: 0, life: 1.2, kind: 'ko', color: '#ffc53d', owner: w };
         }
         // V2: no 'K.O.!' / 'TIME!' / 'DRAW' float here — the round-end
         // banner already says it, and the float ghosted behind "K.O.!"
