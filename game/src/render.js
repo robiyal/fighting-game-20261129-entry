@@ -384,14 +384,18 @@ function drawAttackArms(ctx, f, shF, shB, now) {
   }
 }
 
-// Tirta's spear (silhouette): V3-fix — thicker dark shaft (lineWidth 8,
-// was 5) + a bigger, near-white blade + a glint star on the thrust, so
-// the spear reads as a RANGED weapon at 300px in every shot. V3-fix2 —
-// shaft 8 -> 12, blade 34 -> 44px, glint star 7 -> 10 + halo: the shaft
-// was invisible at 300px (only the impact star read), so the "spear
-// range is visible" promise never reached the judge. If the thicker
-// spear reads worse at full size (cartoon club instead of a spear),
-// revert to shaft 8 / blade 34.
+// Tirta's spear — BOLD R3 FIX (iyal, 30 Nov 11:55 WIB): the shaft kept
+// vanishing at 300px (dark ink on dark night) through shaft 5 -> 8 ->
+// 12 + gold rim + glints — only the blade read. Root cause is VALUE, not
+// width: a black shaft on a black-blue night has ~zero separation at any
+// width. Fix: the spear STOPS being silhouette-black. It is the one
+// object that catches the lantern light — warm bronze body (#c98a2e,
+// 14px) + bright gold core (#ffd166, 5px) + soft spirit halo (gold,
+// 26px, alpha 0.16) along its whole length. The FIGHTERS stay black
+// silhouettes; only the weapon is lit, like the lanterns themselves —
+// so this extends the scene's light logic instead of breaking the
+// bible. At 300px the shaft now reads as a warm glowing diagonal
+// (body ~3.3px + halo ~6px), and the blade + glints anchor the tip.
 // thrust is dynamic: its tip lands exactly on the real impact point
 // (world.impactFx, owner = this fighter) when a hit of hers is live —
 // the spear visibly spans the whole gap to the defender. No live impact
@@ -412,8 +416,8 @@ function drawSpear(ctx, f, now, world) {
     let nx = -dy / len, ny = dx / len; // one perpendicular
     if (nx * litLocal < 0) { nx = -nx; ny = -ny; } // face the lantern
     if (nx === 0 && ny > 0) ny = -ny; // horizontal shaft: rim on top
-    const ox = nx * 5, oy = ny * 5;
-    ctx.strokeStyle = PALETTE.gold; ctx.lineWidth = 2.5;
+    const ox = nx * 6, oy = ny * 6;
+    ctx.strokeStyle = PALETTE.gold; ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(x1 + dx * 0.12 + ox, y1 + dy * 0.12 + oy);
     ctx.lineTo(x1 + dx * 0.88 + ox, y1 + dy * 0.88 + oy);
@@ -425,6 +429,14 @@ function drawSpear(ctx, f, now, world) {
     const gx = x1 + (x2 - x1) * 0.7, gy = y1 + (y2 - y1) * 0.7;
     ctx.globalAlpha = 0.3; disc(ctx, gx, gy, 8, '#ffffff'); ctx.globalAlpha = 1;
     drawStar(ctx, gx, gy, 5, '#ffffff');
+  };
+  // BOLD R3 FIX — the shaft stack: halo + warm body + gold core, drawn
+  // in that order so the glow sits behind the wood and the core sits on
+  // top. Follows the same bent path as the old single SIL limb.
+  const shaft = (x1, y1, x2, y2, x3, y3) => {
+    limb(ctx, x1, y1, x2, y2, x3, y3, 'rgba(255,179,71,0.16)', 26);
+    limb(ctx, x1, y1, x2, y2, x3, y3, '#c98a2e', 14);
+    limb(ctx, x1, y1, x2, y2, x3, y3, '#ffd166', 5);
   };
   const head = (x, y, dx, dy) => { // spear head: near-white blade + teal socket
     ctx.fillStyle = '#f4faff';
@@ -447,19 +459,19 @@ function drawSpear(ctx, f, now, world) {
       tipY = Math.max(-170, Math.min(-40, tipY));
     }
     const len = Math.hypot(tipX - 20, tipY + 100) || 1;
-    limb(ctx, 20, -100, (20 + tipX) / 2, (-100 + tipY) / 2, tipX, tipY, SIL, 12);
+    shaft(20, -100, (20 + tipX) / 2, (-100 + tipY) / 2, tipX, tipY);
     shaftRim(20, -100, tipX, tipY);
     head(tipX, tipY, (tipX - 20) / len, (tipY + 100) / len);
     midGlint(20, -100, tipX, tipY);
     ctx.globalAlpha = 0.35; disc(ctx, tipX + ((tipX - 20) / len) * 36, tipY + ((tipY + 100) / len) * 36, 16, '#ffffff'); ctx.globalAlpha = 1;
     drawStar(ctx, tipX + ((tipX - 20) / len) * 36, tipY + ((tipY + 100) / len) * 36, 10, '#ffffff');
   } else if (state === 'attack' && key === 'heavy') {
-    limb(ctx, 10, -70, 80, -46, 118, -30, SIL, 12); shaftRim(10, -70, 118, -30); head(118, -30, 0.9, 0.45); midGlint(10, -70, 118, -30);
+    shaft(10, -70, 80, -46, 118, -30); shaftRim(10, -70, 118, -30); head(118, -30, 0.9, 0.45); midGlint(10, -70, 118, -30);
   } else if (state === 'attack' && key === 'special') {
-    limb(ctx, 20, -100, 84, -104, 112, -104, SIL, 12); shaftRim(20, -100, 112, -104); head(112, -104, 1, 0); midGlint(20, -100, 112, -104);
+    shaft(20, -100, 84, -104, 112, -104); shaftRim(20, -100, 112, -104); head(112, -104, 1, 0); midGlint(20, -100, 112, -104);
   } else { // at rest: butt near the hip, head up-forward, gentle sway
     const sway = Math.sin(now * 1.8 + f.x) * 3;
-    limb(ctx, 6, -40, 34, -110, 56 + sway, -168, SIL, 12); shaftRim(6, -40, 56 + sway, -168); head(56 + sway, -168, 0.45, -0.9); midGlint(6, -40, 56 + sway, -168);
+    shaft(6, -40, 34, -110, 56 + sway, -168); shaftRim(6, -40, 56 + sway, -168); head(56 + sway, -168, 0.45, -0.9); midGlint(6, -40, 56 + sway, -168);
     disc(ctx, 30, -100, 7, SIL); // grip hand on the shaft
   }
 }
