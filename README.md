@@ -19,6 +19,30 @@ a poster-style cover (two separated silhouettes, speed lines, one giant
 "BRAK!" banner) and a fourth system, the comeback meter (see below).
 Ronde 1: rank 1.025 / 4.916, win rate 58,46%.
 
+## V3 — Ronde 3 (30 Nov 2026, varian B "DUEL SINEMATIK")
+
+Ronde 2: V2 rank 425 / 5.396, win rate 52,5% — rank naik hanya karena
+field bertambah 480 entri lemah; kekuatan pairwise justru turun. V2's
+cover poster kemungkinan merugikan kriteria 1 juri (terbaca sebagai
+poster, bukan game fighting yang sedang dimainkan). V3 membalik
+pendekatan: BUKAN poster yang dipasang di atas game, melainkan game-nya
+sendiri yang digambar sebagai rangkaian frame poster.
+
+- **Petarung siluet penuh** — badan hitam solid + glow backlight warna
+  petarung + rim light di sisi lampion + ikat kepala, sash, dan kilau
+  senjata. Satu jalur render untuk permainan live dan keempat screenshot:
+  keterbacaan maksimal di 300px, nol noise detail.
+- **Frame impact di setiap pukulan bersih** — speed line + ledakan +
+  satu kata onomatopoeia ("BRAK!" / "DUAR!" / "KRAK!" / "PERFECT!") di
+  titik impact yang sebenarnya, dibekukan di dalam hitstop. Cover kini
+  frame impact sungguhan (pukulan mengenai + lawan terhuyung), bukan
+  pose poster — HUD, timer, dan HP sudah berkurang.
+- **Satu callout besar dalam satu waktu** — kata impact menggantikan
+  float PERFECT!; gema KO di shot win hanya garis + ledakan (banner
+  K.O.! yang memegang kata-katanya).
+- Empat sistem V2 dipertahankan utuh (Spirit, range & recovery +
+  MIN_GAP 48px, perfect block 7-frame, comeback "SEMANGAT MEMBARA").
+
 ## The fighters
 
 - **BARA — Si Pandai Bara** (ember brawler): fast short-range jab, a heavy
